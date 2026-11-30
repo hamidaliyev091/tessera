@@ -31,9 +31,21 @@ if (-not $hasEntry) {
 
 Push-Location $repoRoot
 try {
-    docker compose -f docker-compose.yml -f docker-compose.offline.yml up -d
-    if ($LASTEXITCODE -ne 0) {
-        throw "Offline Docker Compose startup failed with exit code $LASTEXITCODE"
+    # Docker Compose writes progress to stderr; under $ErrorActionPreference='Stop'
+    # PowerShell 5.1 can turn that into a terminating NativeCommandError. Capture
+    # it with Continue semantics, then decide from the real exit code only.
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $composeOutput = & docker compose -f docker-compose.yml -f docker-compose.offline.yml up -d 2>&1
+        $composeExit = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousPreference
+    }
+    $composeOutput | ForEach-Object { Write-Host $_ }
+    if ($composeExit -ne 0) {
+        throw "Offline Docker Compose startup failed with exit code $composeExit"
     }
     Write-Host "Offline stack started. Unlock demo at: https://tessera.local/gate-unlock?key=$gateKey" -ForegroundColor Green
 }

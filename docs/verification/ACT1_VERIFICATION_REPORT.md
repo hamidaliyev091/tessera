@@ -27,7 +27,7 @@
 | `deploy/vps-bootstrap.sh --dry-run --domain lab.test.example` | n/a | generated strong 48-hex secrets, blank `CADDY_TLS_DIRECTIVE`, synced DB/Redis URLs, printed gate key + Burp header |
 | Caddy Let's Encrypt mode (`APP_DOMAIN=lab.test.example`, empty `CADDY_TLS_DIRECTIVE`) | config test | **`Valid configuration`** |
 | Redis AUTH | hardened/baseline | unauthenticated `redis-cli ping` → **`NOAUTH`**; backend and reset script authenticate via `REDIS_PASSWORD` |
-| Case-insensitive `meridian` grep (text + filenames, excluding `.git`/`node_modules`) | rebuilt repo | **0 text hits, 0 filename hits** |
+| Case-insensitive pre-rebrand brand grep (text + filenames, excluding `.git`/`node_modules`) | rebuilt repo | **0 text hits, 0 filename hits** |
 | Pentest kit CLI smoke test | n/a | `init` / `check` (in-scope, excluded, out-of-scope) / `log` / `finding` / `report` all worked |
 
 At the end of verification the stack was returned to **BASELINE** (`patch.ps1 status` = all 9 `BASELINE`) and `reset-demo` was run, leaving the class demo ready to start.

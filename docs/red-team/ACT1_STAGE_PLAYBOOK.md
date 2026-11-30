@@ -150,7 +150,7 @@ The request uses an `alg: none` token with `{"id":1,"email":"alice@tessera.edu",
 
 ```http
 GET /api/admin/overview HTTP/1.1
-Authorization: Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpZCI6MSwiZW1haWwiOiJhbGljZUBtZXJpZGlhbi5lZHUiLCJyb2xlIjoiYWRtaW4ifQ.
+Authorization: Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpZCI6MSwiZW1haWwiOiJhbGljZUB0ZXNzZXJhLmVkdSIsInJvbGUiOiJhZG1pbiJ9.
 ```
 
 **Expected baseline:** `200` — the middleware uses `jwt.decode()` and trusts the client-supplied `role` claim, so a completely unsigned token grants admin.

@@ -2,6 +2,6 @@ POST /api/auth/login HTTP/1.1
 Host: localhost
 Content-Type: application/json
 X-Demo-Gate: tessera-local-dev
-Content-Length: 56
+Content-Length: 55
 
 {"email":"bob@tessera.edu","password":"WrongPassword1"}

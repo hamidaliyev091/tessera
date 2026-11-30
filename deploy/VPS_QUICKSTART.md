@@ -46,9 +46,11 @@ What the script does (idempotent — safe to re-run):
 1. Installs Docker Engine + Compose plugin, git, curl, openssl, UFW if missing.
 2. Enables UFW allowing only `22/80/443`.
 3. Creates `.env` with cryptographically strong `DEMO_GATE_KEY`, `JWT_SECRET`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD` (rotates the local dev placeholders; preserves already-strong values on re-runs).
-4. Sets `APP_DOMAIN` and clears the Caddy TLS directive → **automatic Let's Encrypt HTTPS**.
+4. Sets `APP_DOMAIN` and clears `CADDY_TLS_DIRECTIVE` → **automatic Let's Encrypt HTTPS**.
 5. Builds and starts the hardened stack.
 6. Prints the generated gate key, the unlock URL, and the exact Burp header.
+
+`.env` contract on the VPS: `APP_DOMAIN` (your real domain), `CADDY_TLS_DIRECTIVE=` (empty = Let's Encrypt), `DEMO_GATE_KEY`, `JWT_SECRET`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD` (all strong random values), plus the matching `DATABASE_URL` / `REDIS_URL` written by the script.
 
 > Cloning a private repo on the VPS: use `gh auth login` + `gh repo clone hamidaliyev091/tessera /opt/tessera`, or a read-only deploy key, or an HTTPS PAT (`git clone https://<token>@github.com/...`). Never commit the token.
 

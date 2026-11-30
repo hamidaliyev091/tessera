@@ -143,7 +143,7 @@ To prove the attack *works* rather than just "not blocked", append one final pay
 `06-jwt-alg-none.http` contains a pre-built `alg: none` token for `alice@tessera.edu` with `role: admin` and an empty signature:
 
 ```text
-eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpZCI6MSwiZW1haWwiOiJhbGljZUBtZXJpZGlhbi5lZHUiLCJyb2xlIjoiYWRtaW4ifQ.
+eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpZCI6MSwiZW1haWwiOiJhbGljZUB0ZXNzZXJhLmVkdSIsInJvbGUiOiJhZG1pbiJ9.
 ```
 
 Baseline `authenticate()` accepts `alg: none` and trusts the decoded `role`, so `/api/admin/overview` returns `200` and dumps all users. Hardened it returns `401`, and a real customer token returns `403`.

@@ -52,6 +52,19 @@ if ($base -notmatch '^https?://') {
     $base = "https://$base"
 }
 
+if (-not $SkipCertificateCheck) {
+    $hostName = ""
+    try {
+        $hostName = ([System.Uri]$base).Host
+    } catch {
+        $hostName = ""
+    }
+    if (@('localhost', '127.0.0.1', '::1', 'tessera.local') -contains $hostName) {
+        $SkipCertificateCheck = $true
+        Write-Host "[INFO] Local/offline host detected; accepting the local Caddy self-signed CA (-k)."
+    }
+}
+
 $script:failures = New-Object System.Collections.Generic.List[string]
 $script:passes = 0
 
