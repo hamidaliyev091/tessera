@@ -1,0 +1,76 @@
+diff --git a/packages/backend/src/controllers/profileController.ts b/packages/backend/src/controllers/profileController.ts
+index b086f1f..2baa1d2 100644
+--- a/packages/backend/src/controllers/profileController.ts
++++ b/packages/backend/src/controllers/profileController.ts
+@@ -1,36 +1,50 @@
+ import type { Request, Response } from 'express';
++import { z } from 'zod';
+ import { pool } from '../db.js';
+ import { toUserPublic, type UserRow } from '../mappers.js';
++import { recordSecurityEvent } from '../services/telemetryService.js';
++
++const ProfileUpdateSchema = z
++  .object({
++    displayName: z.string().trim().min(1).max(80).optional(),
++    bio: z.string().max(400).optional(),
++  })
++  .strict()
++  .refine((data) => data.displayName !== undefined || data.bio !== undefined, {
++    message: 'At least one updatable field is required',
++  });
+ 
+ export async function updateProfile(req: Request, res: Response): Promise<void> {
+-  const body = (req.body ?? {}) as Record<string, unknown>;
++  const parsed = ProfileUpdateSchema.safeParse(req.body ?? {});
++  if (!parsed.success) {
++    const bodyKeys = Object.keys((req.body ?? {}) as Record<string, unknown>);
++    const disallowedKeys = bodyKeys.filter((key) => key !== 'displayName' && key !== 'bio');
++    await recordSecurityEvent({
++      layer: 'api',
++      eventType: 'mass_assignment_blocked',
++      httpStatus: 400,
++      actor: req.user!.email,
++      path: req.originalUrl,
++      detail: {
++        disallowedKeys,
++        reason: 'dto_allowlist_violation',
++      },
++    });
++    res.status(400).json({ error: 'Invalid or disallowed profile fields' });
++    return;
++  }
++
+   const updates: string[] = [];
+   const values: unknown[] = [];
+ 
+-  if (typeof body.displayName === 'string') {
+-    values.push(body.displayName.trim());
++  if (parsed.data.displayName !== undefined) {
++    values.push(parsed.data.displayName);
+     updates.push(`display_name = $${values.length}`);
+   }
+-  if (typeof body.bio === 'string') {
+-    values.push(body.bio);
++  if (parsed.data.bio !== undefined) {
++    values.push(parsed.data.bio);
+     updates.push(`bio = $${values.length}`);
+   }
+-  if (typeof body.role === 'string') {
+-    values.push(body.role);
+-    updates.push(`role = $${values.length}`);
+-  }
+-  if (body.wallet_cents !== undefined) {
+-    values.push(Number(body.wallet_cents));
+-    updates.push(`wallet_cents = $${values.length}`);
+-  } else if (body.walletCents !== undefined) {
+-    values.push(Number(body.walletCents));
+-    updates.push(`wallet_cents = $${values.length}`);
+-  }
+-
+-  if (updates.length === 0) {
+-    res.status(400).json({ error: 'No updatable fields provided' });
+-    return;
+-  }
+ 
+   values.push(req.user!.id);
+   const sql = `UPDATE users SET ${updates.join(', ')} WHERE id = $${values.length} RETURNING *`;

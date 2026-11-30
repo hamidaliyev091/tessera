@@ -1,0 +1,33 @@
+node_modules/
+.pnpm-store/
+.next/
+dist/
+build/
+.env
+.env.local
+.env.*.local
+!.env.example
+*.pem
+*.key
+packages/backend/keys/
+packages/backend/uploads/
+.playwright-mcp/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+*.db
+*.db-journal
+*.log
+logs/
+coverage/
+.turbo/
+.nyc_output/
+
+# Generated per-run checkout receipts (seed fixtures receipt-1001/1002 stay tracked)
+packages/backend/receipts/receipt-*.txt
+!packages/backend/receipts/receipt-1001.txt
+!packages/backend/receipts/receipt-1002.txt
+
+# Python caches from the Act 1 verification scripts
+__pycache__/
+*.pyc

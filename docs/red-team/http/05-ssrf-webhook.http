@@ -1,0 +1,8 @@
+POST /api/merchant/webhooks/test HTTP/1.1
+Host: localhost
+Content-Type: application/json
+X-Demo-Gate: tessera-local-dev
+Cookie: tessera_token=<PASTE_MERCHANT_SESSION_JWT>
+Content-Length: 49
+
+{"targetUrl":"http://internal-api:9000/metadata"}

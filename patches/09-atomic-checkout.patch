@@ -1,0 +1,244 @@
+diff --git a/packages/backend/src/services/checkoutService.ts b/packages/backend/src/services/checkoutService.ts
+index 6598331..c724b16 100644
+--- a/packages/backend/src/services/checkoutService.ts
++++ b/packages/backend/src/services/checkoutService.ts
+@@ -1,9 +1,11 @@
+ import fs from 'node:fs/promises';
+ import path from 'node:path';
++import { z } from 'zod';
+ import type { Invoice } from '@tessera/shared';
+ import { pool } from '../db.js';
+ import { toInvoice } from '../mappers.js';
+ import { RECEIPTS_DIR } from '../controllers/receiptController.js';
++import { recordSecurityEvent } from './telemetryService.js';
+ 
+ export interface CheckoutItemInput {
+   productId: number;
+@@ -21,101 +23,153 @@ export class CheckoutError extends Error {
+   }
+ }
+ 
++const CheckoutSchema = z.object({
++  items: z
++    .array(
++      z.object({
++        productId: z.number().int().positive(),
++        quantity: z.number().int().min(1).max(50),
++      })
++    )
++    .min(1),
++  couponCode: z.string().trim().min(1).max(40).optional(),
++});
++
+ export async function processCheckout(
+   userId: number,
+   input: CheckoutInput
+ ): Promise<{ invoice: Invoice; walletCents: number }> {
+-  const items = Array.isArray(input.items) ? input.items : [];
+-  if (items.length === 0) {
+-    throw new CheckoutError(400, 'Cart items are required');
++  const parsed = CheckoutSchema.safeParse(input);
++  if (!parsed.success) {
++    await recordSecurityEvent({
++      layer: 'api',
++      eventType: 'checkout_validation_failed',
++      httpStatus: 400,
++      actor: `user:${userId}`,
++      path: '/api/checkout',
++      detail: { reason: 'invalid_items_or_quantity' },
++    });
++    throw new CheckoutError(400, 'Checkout items must have positive integer quantities');
+   }
+ 
+-  let subtotalCents = 0;
+-  const resolvedLines: Array<{ id: number; name: string; sku: string; priceCents: number; quantity: number; stock: number }> = [];
++  const aggregated = new Map<number, number>();
++  for (const item of parsed.data.items) {
++    aggregated.set(item.productId, (aggregated.get(item.productId) ?? 0) + item.quantity);
++  }
++  const orderedProductIds = [...aggregated.keys()].sort((a, b) => a - b);
++
++  const client = await pool.connect();
++  let invoiceRow: Record<string, unknown>;
++  let newWalletCents = 0;
++  let receiptFilename = '';
++  let receiptText = '';
++
++  try {
++    await client.query('BEGIN');
+ 
+-  for (const item of items) {
+-    const productRes = await pool.query('SELECT * FROM products WHERE id = $1', [Number(item.productId)]);
+-    const product = productRes.rows[0];
+-    if (!product) {
+-      throw new CheckoutError(404, `Product ${item.productId} not found`);
++    let subtotalCents = 0;
++    const resolvedLines: Array<{ id: number; name: string; sku: string; quantity: number }> = [];
++
++    for (const productId of orderedProductIds) {
++      const qty = aggregated.get(productId)!;
++      const productRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [productId]);
++      const product = productRes.rows[0];
++      if (!product) {
++        throw new CheckoutError(404, `Product ${productId} not found`);
++      }
++      if (Number(product.stock) < qty) {
++        throw new CheckoutError(409, `Insufficient stock for ${product.name}`);
++      }
++      subtotalCents += Number(product.price_cents) * qty;
++      resolvedLines.push({
++        id: Number(product.id),
++        name: String(product.name),
++        sku: String(product.sku),
++        quantity: qty,
++      });
+     }
+-    const qty = Number(item.quantity);
+-    if (product.stock < qty) {
+-      throw new CheckoutError(409, `Insufficient stock for ${product.name}`);
++
++    let discountCents = 0;
++    let couponCode: string | null = null;
++    if (parsed.data.couponCode) {
++      couponCode = parsed.data.couponCode.toUpperCase();
++      const couponRes = await client.query(
++        'SELECT * FROM coupons WHERE code = $1 AND active = TRUE FOR UPDATE',
++        [couponCode]
++      );
++      const coupon = couponRes.rows[0];
++      if (!coupon) {
++        throw new CheckoutError(400, 'Invalid coupon code');
++      }
++      if (Number(coupon.uses_count) >= Number(coupon.max_uses)) {
++        await recordSecurityEvent({
++          layer: 'db',
++          eventType: 'coupon_concurrency_blocked',
++          httpStatus: 409,
++          actor: `user:${userId}`,
++          path: '/api/checkout',
++          detail: { couponCode },
++        });
++        throw new CheckoutError(409, 'Coupon usage limit reached');
++      }
++      discountCents = Math.min(Number(coupon.discount_cents), Math.max(0, subtotalCents));
+     }
+-    subtotalCents += Number(product.price_cents) * qty;
+-    resolvedLines.push({
+-      id: Number(product.id),
+-      name: String(product.name),
+-      sku: String(product.sku),
+-      priceCents: Number(product.price_cents),
+-      quantity: qty,
+-      stock: Number(product.stock),
+-    });
+-  }
+ 
+-  let discountCents = 0;
+-  let couponCode: string | null = null;
+-  if (input.couponCode && input.couponCode.trim().length > 0) {
+-    couponCode = input.couponCode.trim().toUpperCase();
+-    const couponRes = await pool.query(
+-      'SELECT * FROM coupons WHERE code = $1 AND active = TRUE',
+-      [couponCode]
++    const orderTotalCents = subtotalCents - discountCents;
++    const userRes = await client.query(
++      'SELECT email, display_name, wallet_cents FROM users WHERE id = $1 FOR UPDATE',
++      [userId]
+     );
+-    const coupon = couponRes.rows[0];
+-    if (!coupon) {
+-      throw new CheckoutError(400, 'Invalid coupon code');
++    const user = userRes.rows[0];
++    if (!user) {
++      throw new CheckoutError(404, 'User not found');
+     }
+-    if (Number(coupon.uses_count) >= Number(coupon.max_uses)) {
+-      throw new CheckoutError(409, 'Coupon usage limit reached');
++    if (Number(user.wallet_cents) < orderTotalCents) {
++      throw new CheckoutError(400, 'Insufficient wallet balance');
+     }
+-    discountCents = Math.min(Number(coupon.discount_cents), Math.max(0, subtotalCents));
+-  }
+ 
+-  const orderTotalCents = subtotalCents - discountCents;
+-  const userRes = await pool.query('SELECT email, display_name, wallet_cents FROM users WHERE id = $1', [userId]);
+-  const user = userRes.rows[0];
+-  if (!user) {
+-    throw new CheckoutError(404, 'User not found');
+-  }
+-  if (Number(user.wallet_cents) < orderTotalCents) {
+-    throw new CheckoutError(400, 'Insufficient wallet balance');
+-  }
++    for (const line of resolvedLines) {
++      await client.query('UPDATE products SET stock = stock - $1 WHERE id = $2', [line.quantity, line.id]);
++    }
++    if (couponCode) {
++      await client.query('UPDATE coupons SET uses_count = uses_count + 1 WHERE code = $1', [couponCode]);
++    }
++    const updatedUserRes = await client.query(
++      'UPDATE users SET wallet_cents = wallet_cents - $1 WHERE id = $2 RETURNING wallet_cents',
++      [orderTotalCents, userId]
++    );
++    newWalletCents = Number(updatedUserRes.rows[0].wallet_cents);
+ 
+-  await new Promise((resolve) => setTimeout(resolve, 25));
++    receiptFilename = `receipt-${Date.now()}-${Math.floor(Math.random() * 10000)}.txt`;
++    receiptText = [
++      'TESSERA COURSE LAB — ORDER RECEIPT',
++      `Customer   : ${user.display_name} (${user.email})`,
++      `Status     : PAID`,
++      `Items      : ${resolvedLines.map((l) => `${l.quantity}x ${l.name} (${l.sku})`).join(', ')}`,
++      `Total Paid : $${(orderTotalCents / 100).toFixed(2)}`,
++    ].join('\n');
+ 
+-  for (const line of resolvedLines) {
+-    await pool.query('UPDATE products SET stock = stock - $1 WHERE id = $2', [line.quantity, line.id]);
+-  }
+-  if (couponCode) {
+-    await pool.query('UPDATE coupons SET uses_count = uses_count + 1 WHERE code = $1', [couponCode]);
++    const invRes = await client.query(
++      `INSERT INTO invoices (user_id, order_total_cents, status, receipt_filename)
++       VALUES ($1, $2, 'paid', $3)
++       RETURNING *`,
++      [userId, orderTotalCents, receiptFilename]
++    );
++    invoiceRow = invRes.rows[0];
++
++    await client.query('COMMIT');
++  } catch (err) {
++    await client.query('ROLLBACK').catch(() => undefined);
++    throw err;
++  } finally {
++    client.release();
+   }
+-  const updatedUserRes = await pool.query(
+-    'UPDATE users SET wallet_cents = wallet_cents - $1 WHERE id = $2 RETURNING wallet_cents',
+-    [orderTotalCents, userId]
+-  );
+-
+-  const receiptFilename = `receipt-${Date.now()}-${Math.floor(Math.random() * 10000)}.txt`;
+-  const receiptText = [
+-    'TESSERA COURSE LAB — ORDER RECEIPT',
+-    `Customer   : ${user.display_name} (${user.email})`,
+-    `Status     : PAID`,
+-    `Items      : ${resolvedLines.map((l) => `${l.quantity}x ${l.name} (${l.sku})`).join(', ')}`,
+-    `Total Paid : $${(orderTotalCents / 100).toFixed(2)}`,
+-  ].join('\n');
+ 
+   await fs.mkdir(RECEIPTS_DIR, { recursive: true });
+   await fs.writeFile(path.join(RECEIPTS_DIR, receiptFilename), `${receiptText}\n`, 'utf8');
+ 
+-  const invRes = await pool.query(
+-    `INSERT INTO invoices (user_id, order_total_cents, status, receipt_filename)
+-     VALUES ($1, $2, 'paid', $3)
+-     RETURNING *`,
+-    [userId, orderTotalCents, receiptFilename]
+-  );
+-
+   return {
+-    invoice: toInvoice(invRes.rows[0]),
+-    walletCents: Number(updatedUserRes.rows[0].wallet_cents),
++    invoice: toInvoice(invoiceRow),
++    walletCents: newWalletCents,
+   };
+ }

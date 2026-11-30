@@ -1,0 +1,5 @@
+GET /api/invoices/2 HTTP/1.1
+Host: localhost
+Accept: application/json
+X-Demo-Gate: tessera-local-dev
+Cookie: tessera_token=<PASTE_ALICE_SESSION_JWT>

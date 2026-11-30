@@ -1,0 +1,61 @@
+diff --git a/docker/caddy/Caddyfile b/docker/caddy/Caddyfile
+index 5fc73e8..b35a13b 100644
+--- a/docker/caddy/Caddyfile
++++ b/docker/caddy/Caddyfile
+@@ -25,7 +25,12 @@
+ 	respond @missing_gate "Not Found" 404
+ 
+ 	# [MODULE-03-SECURITY-HEADERS]
+-	header X-Content-Type-Options "nosniff"
++	header {
++		X-Content-Type-Options "nosniff"
++		X-Frame-Options "DENY"
++		Referrer-Policy "strict-origin-when-cross-origin"
++		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
++	}
+ 
+ 	# ------------------------------------------------------------------
+ 	# Telemetry panel and service routing
+diff --git a/packages/backend/src/controllers/authController.ts b/packages/backend/src/controllers/authController.ts
+index 8b885fc..c2c522a 100644
+--- a/packages/backend/src/controllers/authController.ts
++++ b/packages/backend/src/controllers/authController.ts
+@@ -37,7 +37,11 @@ export async function login(req: Request, res: Response): Promise<void> {
+   });
+ 
+   res.cookie('tessera_token', token, {
++    httpOnly: true,
++    sameSite: 'lax',
++    secure: true,
+     path: '/',
++    maxAge: 2 * 60 * 60 * 1000,
+   });
+ 
+   await recordSecurityEvent({
+@@ -53,7 +57,12 @@ export async function login(req: Request, res: Response): Promise<void> {
+ }
+ 
+ export async function logout(_req: Request, res: Response): Promise<void> {
+-  res.clearCookie('tessera_token', { path: '/' });
++  res.clearCookie('tessera_token', {
++    httpOnly: true,
++    sameSite: 'lax',
++    secure: true,
++    path: '/',
++  });
+   res.json({ ok: true });
+ }
+ 
+diff --git a/packages/frontend/src/components/ReviewItem.tsx b/packages/frontend/src/components/ReviewItem.tsx
+index 6f47cff..668987a 100644
+--- a/packages/frontend/src/components/ReviewItem.tsx
++++ b/packages/frontend/src/components/ReviewItem.tsx
+@@ -13,7 +13,7 @@ export function ReviewItem({ review }: ReviewItemProps) {
+         <span className="review-stars" aria-label={`${review.rating} out of 5 stars`}>{stars}</span>
+         <time className="review-time">{new Date(review.createdAt).toLocaleString()}</time>
+       </div>
+-      <div className="review-body" dangerouslySetInnerHTML={{ __html: review.body }} />
++      <p className="review-body">{review.body}</p>
+     </article>
+   );
+ }

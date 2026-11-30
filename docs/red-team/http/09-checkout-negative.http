@@ -1,0 +1,8 @@
+POST /api/checkout HTTP/1.1
+Host: localhost
+Content-Type: application/json
+X-Demo-Gate: tessera-local-dev
+Cookie: tessera_token=<PASTE_ALICE_SESSION_JWT>
+Content-Length: 41
+
+{"items":[{"productId":1,"quantity":-2}]}

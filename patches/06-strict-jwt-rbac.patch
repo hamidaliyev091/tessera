@@ -1,0 +1,73 @@
+diff --git a/packages/backend/src/middleware/auth.ts b/packages/backend/src/middleware/auth.ts
+index 7a48622..0d7468f 100644
+--- a/packages/backend/src/middleware/auth.ts
++++ b/packages/backend/src/middleware/auth.ts
+@@ -1,6 +1,7 @@
+ import type { NextFunction, Request, Response } from 'express';
+ import jwt from 'jsonwebtoken';
+ import type { UserRole } from '@tessera/shared';
++import { pool } from '../db.js';
+ import { recordSecurityEvent } from '../services/telemetryService.js';
+ 
+ export interface AuthUser {
+@@ -36,37 +37,44 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
+     return;
+   }
+ 
+-  try {
+-    const decodedComplete = jwt.decode(token, { complete: true });
+-    let payload: Record<string, unknown> | null = null;
++  const secret = process.env.JWT_SECRET;
++  if (!secret) {
++    res.status(500).json({ error: 'JWT signing secret is not configured' });
++    return;
++  }
+ 
+-    if (decodedComplete && decodedComplete.header?.alg === 'none') {
+-      payload = decodedComplete.payload as Record<string, unknown>;
+-    } else {
+-      const secret = process.env.JWT_SECRET || 'tessera-dev-secret';
+-      payload = jwt.verify(token, secret) as Record<string, unknown>;
++  try {
++    const payload = jwt.verify(token, secret, { algorithms: ['HS256'] }) as Record<string, unknown>;
++    const userId = Number(payload?.sub ?? payload?.id);
++    if (!Number.isInteger(userId) || userId <= 0) {
++      res.status(401).json({ error: 'Invalid authentication token' });
++      return;
+     }
+ 
+-    const userId = payload?.sub ?? payload?.id;
+-    if (!payload || !userId || !payload.role) {
+-      res.status(401).json({ error: 'Invalid authentication token' });
++    const userRes = await pool.query<{ id: number; email: string; role: UserRole }>(
++      'SELECT id, email, role FROM users WHERE id = $1',
++      [userId]
++    );
++    const dbUser = userRes.rows[0];
++    if (!dbUser) {
++      res.status(401).json({ error: 'Account no longer exists' });
+       return;
+     }
+ 
+     req.user = {
+-      id: Number(userId),
+-      email: String(payload.email ?? 'unknown'),
+-      role: String(payload.role) as UserRole,
++      id: Number(dbUser.id),
++      email: String(dbUser.email),
++      role: dbUser.role,
+     };
+     next();
+   } catch {
+     await recordSecurityEvent({
+       layer: 'auth',
+-      eventType: 'jwt_rejected',
++      eventType: 'jwt_verification_failed',
+       httpStatus: 401,
+       actor: 'anonymous',
+       path: req.originalUrl,
+-      detail: { reason: 'invalid_token' },
++      detail: { reason: 'strict_hs256_verification_failed' },
+     });
+     res.status(401).json({ error: 'Invalid authentication token' });
+   }

@@ -1,0 +1,15 @@
+TESSERA COURSE LAB — ORDER RECEIPT
+==============================================
+Invoice ID : #1001 (DB ID: 1)
+Customer   : Alice Chen (alice@tessera.edu)
+Status     : PAID
+Date       : 2026-09-01T10:15:00Z
+
+Items:
+  1 x Hardware Security Token (SEC-TOK-01) .... $49.00
+
+Subtotal   : $49.00
+Discount   : $0.00
+Total Paid : $49.00
+==============================================
+Thank you for using Tessera Course Lab.

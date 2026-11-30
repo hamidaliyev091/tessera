@@ -1,0 +1,73 @@
+diff --git a/docker/caddy/Caddyfile b/docker/caddy/Caddyfile
+index 5fc73e8..728a49c 100644
+--- a/docker/caddy/Caddyfile
++++ b/docker/caddy/Caddyfile
+@@ -52,7 +52,13 @@
+ 	handle /api/auth/login {
+ 		route {
+ 			# [MODULE-01-LOGIN-RATE-LIMIT]
+-			# Baseline: no edge rate limit applied to login attempts
++			rate_limit {
++				zone login_edge {
++					key {remote_host}
++					events 20
++					window 1m
++				}
++			}
+ 			reverse_proxy backend:4000
+ 		}
+ 	}
+diff --git a/packages/backend/src/middleware/rateLimit.ts b/packages/backend/src/middleware/rateLimit.ts
+index d67746e..b10bff2 100644
+--- a/packages/backend/src/middleware/rateLimit.ts
++++ b/packages/backend/src/middleware/rateLimit.ts
+@@ -1,9 +1,47 @@
+ import type { NextFunction, Request, Response } from 'express';
++import { redis } from '../db.js';
++import { recordSecurityEvent } from '../services/telemetryService.js';
++
++const WINDOW_SECONDS = 60;
++const MAX_ATTEMPTS_PER_ACCOUNT = 5;
++const MAX_ATTEMPTS_PER_IP = 15;
+ 
+ export async function loginRateLimiter(
+-  _req: Request,
+-  _res: Response,
++  req: Request,
++  res: Response,
+   next: NextFunction
+ ): Promise<void> {
++  const ip = req.ip || req.socket.remoteAddress || 'unknown';
++  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : 'anonymous';
++
++  const accountKey = `ratelimit:login:acct:${ip}:${email}`;
++  const ipKey = `ratelimit:login:ip:${ip}`;
++
++  const [acctCount, ipCount] = await Promise.all([
++    redis.incr(accountKey),
++    redis.incr(ipKey),
++  ]);
++
++  if (acctCount === 1) {
++    await redis.expire(accountKey, WINDOW_SECONDS);
++  }
++  if (ipCount === 1) {
++    await redis.expire(ipKey, WINDOW_SECONDS);
++  }
++
++  if (acctCount > MAX_ATTEMPTS_PER_ACCOUNT || ipCount > MAX_ATTEMPTS_PER_IP) {
++    await recordSecurityEvent({
++      layer: 'auth',
++      eventType: 'rate_limit_exceeded',
++      httpStatus: 429,
++      actor: email,
++      path: req.originalUrl,
++      detail: { ip, acctCount, ipCount, windowSeconds: WINDOW_SECONDS },
++    });
++    res.setHeader('Retry-After', String(WINDOW_SECONDS));
++    res.status(429).json({ error: 'Too many login attempts. Please try again later.' });
++    return;
++  }
++
+   next();
+ }

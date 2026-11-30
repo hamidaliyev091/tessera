@@ -1,0 +1,24 @@
+services:
+  caddy:
+    pull_policy: never
+    environment:
+      APP_DOMAIN: tessera.local
+      CADDY_TLS_DIRECTIVE: tls internal
+
+  postgres:
+    pull_policy: never
+
+  redis:
+    pull_policy: never
+
+  maildev:
+    pull_policy: never
+
+  internal-api:
+    pull_policy: never
+
+  backend:
+    pull_policy: never
+
+  frontend:
+    pull_policy: never

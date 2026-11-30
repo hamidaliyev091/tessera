@@ -1,0 +1,70 @@
+# Tessera Course Lab — Agent & Contributor Guide
+
+Dual-state university security course lab demonstrating 9 web security anti-patterns (**Baseline**) and their corresponding defenses (**Hardened** via `patches/01..09*.patch`) with live SSE telemetry.
+
+## Architecture & Workspace Layout
+
+- **Edge Proxy (`docker/caddy/`):** Custom `caddy:2.8-alpine` built with `caddy-ratelimit`. Sole service exposing host ports (`80:8080`, `443:8443`). Enforces the Demo Access Gate (`/gate-unlock`, `X-Demo-Gate`, `tessera_gate` cookie) returning `404` for unauthenticated scanners.
+- **Databases & Internal (`docker/`, `packages/database/`, `packages/internal/`):**
+  - `postgres` (`postgres:16-alpine`, `PGDATA=/var/lib/postgresql/data/pgdata`, `internal-net`)
+  - `redis` (`redis:7-alpine`, `internal-net`, pub/sub channel `tessera:telemetry`)
+  - `maildev` (`maildev/maildev:2.1.0`, `internal-net`)
+  - `internal-api` (`@tessera/internal`, port `9000` on `internal-net`, mock `/health` and `/metadata`)
+- **Application Packages (`packages/`):**
+  - `packages/shared` (`@tessera/shared`): Shared TypeScript domain interfaces (`UserPublic`, `Product`, `Review`, `Invoice`, `SecurityEvent`, etc.).
+  - `packages/backend` (`@tessera/backend`): Express + TypeScript API on port `4000`, `tsx watch` hot reload.
+  - `packages/frontend` (`@tessera/frontend`): React + Vite Storefront on port `5173`. Uses `esbuild: { jsx: 'automatic' }` without `@vitejs/plugin-react` so Vite dev mode complies with strict `script-src 'self'` CSP.
+  - `packages/telemetry-panel` (`@tessera/telemetry-panel`): React + Vite dashboard served at `/telemetry/` on port `5174` using `EventSource('/api/telemetry/stream')`.
+- **Operations & QA:**
+  - `patches/01..09*.patch`: Reversible `git diff` patches generated from Baseline.
+  - `scripts/patch.ps1` & `scripts/patch.sh`: `apply`, `revert`, `status` (auto-reloads Caddy on `01`, `03`, or `all`).
+  - `scripts/reset-demo.ps1` & `scripts/reset-demo.sh`: Fast DB re-seed, authenticated Redis `FLUSHALL`, receipt cleanup, and a Caddy restart to clear in-process edge rate-limit zones (`<5s` total).
+  - `tests/controls.test.ts`: Vitest dual-state suite (`Suite 0` Edge Gate, `Suite A` Storefront Smoke, `Suite B` Modules `01`–`09`).
+
+## Key Commands (Windows PowerShell 5.1)
+
+- Shell is **Windows PowerShell 5.1** (`pwsh` is not installed). Never use `&&` or `||` in PowerShell commands; use `;` with `$LASTEXITCODE` checks.
+- Start stack: `docker compose up -d --build`
+- Offline fallback (`https://tessera.local`): `& .\scripts\offline-fallback.ps1`
+- Reset demo data: `& .\scripts\reset-demo.ps1`
+- Toggle patches: `& .\scripts\patch.ps1 status` | `apply <01..09|all>` | `revert <01..09|all>`
+- Typecheck all workspaces: `pnpm typecheck`
+- Run Dual-State QA:
+  - Baseline: `$env:TEST_MODE = "baseline"; pnpm test`
+  - Hardened: `$env:TEST_MODE = "hardened"; pnpm test`
+- Exploit/control matrix: `python scripts\pentest\verify_exploits.py --mode baseline|hardened --report <file>`
+- Browser XSS/capture proof: `python scripts\pentest\verify_xss_browser.py --mode baseline|hardened --screenshot-dir <dir>`
+- Live deployment check: `& .\scripts\deploy-verify.ps1 -BaseUrl https://<domain> -GateKey <key>`
+- VPS bootstrap: `sudo bash deploy/vps-bootstrap.sh --domain <domain>` (generates strong secrets, UFW, Let's Encrypt, prints gate key)
+
+## Modules 01–09 Quick Map
+
+1. `01-auth-rate-limiting.patch`: `docker/caddy/Caddyfile` + `packages/backend/src/middleware/rateLimit.ts`
+2. `02-parameterized-sql.patch`: `packages/backend/src/repositories/productRepo.ts`
+3. `03-output-encoding-csp-cookies.patch`: `packages/frontend/src/components/ReviewItem.tsx` + `packages/backend/src/controllers/authController.ts` + `docker/caddy/Caddyfile`
+4. `04-invoice-ownership.patch`: `packages/backend/src/controllers/invoiceController.ts`
+5. `05-outbound-url-validation.patch`: `packages/backend/src/services/urlGuard.ts`
+6. `06-strict-jwt-rbac.patch`: `packages/backend/src/middleware/auth.ts`
+7. `07-path-containment.patch`: `packages/backend/src/controllers/receiptController.ts`
+8. `08-dto-field-allowlist.patch`: `packages/backend/src/controllers/profileController.ts`
+9. `09-atomic-checkout.patch`: `packages/backend/src/services/checkoutService.ts`
+
+## Act 1 Attack Pack, Capture Panel & Pentest Kit (added 2026-11-30)
+
+- **`docs/red-team/`** — Burp Suite setup, raw `.http` Repeater requests (they already include `X-Demo-Gate`), and the minute-by-minute `ACT1_STAGE_PLAYBOOK.md` two-act run of show.
+- **Capture panel:** `packages/backend/src/routes/capture.ts` + `services/captureService.ts` expose `/api/capture/cb` (XSS callback listener) and `/api/capture/events` (feed API). Events are stored in Redis list `tessera:capture:events` (cleared by `reset-demo`) and logged as `xss_callback_received` telemetry.
+- **Projector page:** `packages/backend/public/capture/` is backend-served at `/capture/` behind the edge gate. It must stay strict-CSP compatible: no inline `<script>`/`<style>`/inline handlers; render all captured data with `textContent` (never `innerHTML`).
+- **Caddy context:** `/capture/*` is routed in `docker/caddy/Caddyfile`. Do not disturb the `# [MODULE-01-LOGIN-RATE-LIMIT]` or `# [MODULE-03-SECURITY-HEADERS]` context lines or `scripts/patch.ps1 status` will report `CONFLICT`.
+- **`scripts/pentest/verify_exploits.py`** — stdlib HTTP PASS/FAIL matrix (`--mode baseline|hardened`, `--report docs/verification/*.md`, optional `--race`). Baseline expects 24 checks, hardened expects 30.
+- **`scripts/pentest/verify_xss_browser.py`** — Playwright proof that the stored payload executes and reaches the capture panel in baseline and stays inert in hardened. Run `reset-demo` first; hardened rate limiting can answer `429` to stale login attempts.
+- **`scripts/deploy-verify.ps1 -BaseUrl <url> [-GateKey <key>] [-SkipCertificateCheck]`** — verifies the live Demo Gate returns `404` without the gate, `200` with it, and that `/telemetry/` and `/capture/` serve. Automated offensive verification stays local-only.
+- **`deploy/vps-bootstrap.sh`** — idempotent Ubuntu/Debian VPS bootstrap: installs Docker/UFW, generates strong `DEMO_GATE_KEY`/`JWT_SECRET`/`POSTGRES_PASSWORD`/`REDIS_PASSWORD`, sets `APP_DOMAIN` with a blank `CADDY_TLS_DIRECTIVE` for automatic Let's Encrypt HTTPS, starts the stack, and prints the gate key + Burp header. `deploy/VPS_QUICKSTART.md` has the DNS, verify and VS Code Remote-SSH workflows.
+- **Environment contract:** `APP_DOMAIN` + `CADDY_TLS_DIRECTIVE` (`tls internal` local — blank on a real domain); Redis requires `REDIS_PASSWORD` via `REDIS_URL`; Postgres credentials come from `POSTGRES_*`; compose project name is `tessera`.
+- **`../pentest-kit/`** — standalone authorized-engagement kit (scope lock, evidence log, findings, report skeleton, WSTG-style checklist). Keep it outside this repository.
+
+## Coding & Hygiene Rules
+
+- Never add CTF flags, `"vulnerable"` / `"TODO: fix"` comments, or external font/CDN URLs.
+- All frontend `fetch()` calls must use `credentials: 'include'` and never read `document.cookie` (Module 03 `HttpOnly` requirement).
+- Keep `packages/frontend` and `packages/telemetry-panel` free of inline `<script>`/`<style>` tags so strict `script-src 'self'` CSP works in Vite dev mode.
+- Wait on `pnpm install` / `git commit` until instructed by the coordinator.

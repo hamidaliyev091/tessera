@@ -1,0 +1,42 @@
+diff --git a/packages/backend/src/controllers/receiptController.ts b/packages/backend/src/controllers/receiptController.ts
+index 5f4f6be..da129ec 100644
+--- a/packages/backend/src/controllers/receiptController.ts
++++ b/packages/backend/src/controllers/receiptController.ts
+@@ -3,6 +3,7 @@ import path from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ import type { Request, Response } from 'express';
+ import { pool } from '../db.js';
++import { recordSecurityEvent } from '../services/telemetryService.js';
+ 
+ const __dirname = path.dirname(fileURLToPath(import.meta.url));
+ export const RECEIPTS_DIR = path.resolve(__dirname, '../../receipts');
+@@ -30,7 +31,28 @@ export async function downloadReceipt(req: Request, res: Response): Promise<void
+     ? req.query.file
+     : String(invoice.receipt_filename);
+ 
+-  const targetPath = path.join(RECEIPTS_DIR, file);
++  const safeFilenamePattern = /^[a-zA-Z0-9._-]+$/;
++  const targetPath = path.resolve(RECEIPTS_DIR, file);
++  const insideReceiptsDir = targetPath.startsWith(RECEIPTS_DIR + path.sep);
++
++  if (
++    !safeFilenamePattern.test(file) ||
++    file.includes('..') ||
++    path.basename(file) !== file ||
++    !insideReceiptsDir
++  ) {
++    await recordSecurityEvent({
++      layer: 'api',
++      eventType: 'path_traversal_blocked',
++      httpStatus: 400,
++      actor: req.user!.email,
++      path: req.originalUrl,
++      detail: { requestedFile: file },
++    });
++    res.status(400).json({ error: 'Invalid receipt filename' });
++    return;
++  }
++
+   try {
+     const content = await fs.readFile(targetPath, 'utf8');
+     res.type('text/plain').send(content);

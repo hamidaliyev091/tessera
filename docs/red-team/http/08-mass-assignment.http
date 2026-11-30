@@ -1,0 +1,8 @@
+PATCH /api/profile HTTP/1.1
+Host: localhost
+Content-Type: application/json
+X-Demo-Gate: tessera-local-dev
+Cookie: tessera_token=<PASTE_ALICE_SESSION_JWT>
+Content-Length: 22
+
+{"wallet_cents":99999}

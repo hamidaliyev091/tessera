@@ -1,0 +1,75 @@
+{
+	http_port 8080
+	https_port 8443
+	order respond before header
+}
+
+{$APP_DOMAIN:localhost} {
+	# "tls internal" for local/offline; empty for automatic Let's Encrypt on a real domain.
+	{$CADDY_TLS_DIRECTIVE:tls internal}
+
+	handle /gate-unlock {
+		@valid_key query key={$DEMO_GATE_KEY}
+		handle @valid_key {
+			header Set-Cookie "tessera_gate={$DEMO_GATE_KEY}; Path=/; HttpOnly; SameSite=Lax; Secure"
+			redir * / 302
+		}
+		handle {
+			respond "Not Found" 404
+		}
+	}
+
+	@missing_gate {
+		not path /gate-unlock
+		not header X-Demo-Gate {$DEMO_GATE_KEY}
+		not header_regexp gate Cookie (^|;\s*)tessera_gate={$DEMO_GATE_KEY}(;|$)
+	}
+	respond @missing_gate "Not Found" 404
+
+	# [MODULE-03-SECURITY-HEADERS]
+	header X-Content-Type-Options "nosniff"
+
+	# ------------------------------------------------------------------
+	# Telemetry panel and service routing
+	# Keeps security header policy cleanly separated from login limiting.
+	# ------------------------------------------------------------------
+
+	# Telemetry dashboard canonical trailing-slash redirect
+	redir /telemetry /telemetry/ 308
+
+	# Telemetry Vite dev server (port 5174 on edge-net)
+	handle /telemetry/* {
+		reverse_proxy frontend:5174
+	}
+
+	# Attacker Capture Panel (Module 03 XSS callback feed, backend-served)
+	redir /capture /capture/ 308
+	handle /capture/* {
+		reverse_proxy backend:4000
+	}
+
+	# Edge-to-backend health probe passthrough
+	handle /api/health {
+		reverse_proxy backend:4000
+	}
+
+	# Internal maildev web UI is intentionally not routed through Caddy
+	# Internal metadata service is intentionally isolated on internal-net
+
+	# Login endpoint (ordered before general /api/* proxy)
+	handle /api/auth/login {
+		route {
+			# [MODULE-01-LOGIN-RATE-LIMIT]
+			# Baseline: no edge rate limit applied to login attempts
+			reverse_proxy backend:4000
+		}
+	}
+
+	handle /api/* {
+		reverse_proxy backend:4000
+	}
+
+	handle {
+		reverse_proxy frontend:5173
+	}
+}

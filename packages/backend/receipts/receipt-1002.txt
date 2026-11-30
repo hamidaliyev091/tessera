@@ -1,0 +1,15 @@
+TESSERA COURSE LAB — ORDER RECEIPT
+==============================================
+Invoice ID : #1002 (DB ID: 2)
+Customer   : Bob Patel (bob@tessera.edu)
+Status     : PAID
+Date       : 2026-09-02T14:30:00Z
+
+Items:
+  1 x USB-C Logic Analyzer (LAB-LGC-02) ....... $89.00
+
+Subtotal   : $89.00
+Discount   : $0.00
+Total Paid : $89.00
+==============================================
+Thank you for using Tessera Course Lab.

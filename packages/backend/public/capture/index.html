@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Attacker Capture Panel — Tessera Course Lab</title>
+    <link rel="stylesheet" href="/capture/capture.css" />
+  </head>
+  <body>
+    <div class="lab-banner">
+      Tessera Course Lab — Attacker Capture Panel (XSS Callback Listener, Local Classroom Demonstration)
+    </div>
+
+    <header class="panel-header">
+      <div class="title-wrap">
+        <svg width="42" height="42" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="#7f1d1d" />
+          <path d="M16 5l9 4v7c0 5.5-3.8 10.4-9 12-5.2-1.6-9-6.5-9-12V9l9-4z" fill="#fca5a5" />
+          <path d="M16 11v6M16 20.5v.5" stroke="#7f1d1d" stroke-width="2.4" stroke-linecap="round" />
+        </svg>
+        <div>
+          <h1>Attacker Capture Panel</h1>
+          <p class="subtitle">
+            Live feed of browser callbacks exfiltrated through the planted review — Module 03 (Stored XSS)
+          </p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <span id="status-pill" class="pill pill-live">POLLING</span>
+        <span class="meta">Last capture: <strong id="last-capture">—</strong></span>
+        <button id="refresh-btn" type="button" class="btn">Refresh</button>
+        <button
+          id="inject-btn"
+          type="button"
+          class="btn"
+          title="Simulate a callback to verify the panel wiring without a browser payload"
+        >
+          Inject test callback
+        </button>
+        <button id="clear-btn" type="button" class="btn btn-danger">Clear feed</button>
+        <a class="link" href="/telemetry/">Blue Team Telemetry</a>
+        <a class="link" href="/">Storefront</a>
+      </div>
+    </header>
+
+    <main class="panel-main">
+      <section class="stats" aria-label="Capture statistics">
+        <div class="stat">
+          <span>Captured callbacks</span>
+          <strong id="count">0</strong>
+        </div>
+        <div class="stat stat-accent">
+          <span>Stolen session cookies</span>
+          <strong id="cookie-count">0</strong>
+        </div>
+        <div class="stat">
+          <span>Feed state</span>
+          <strong id="feed-state">EMPTY</strong>
+        </div>
+      </section>
+
+      <section id="feed" class="feed" aria-live="polite" aria-label="Captured XSS callbacks"></section>
+    </main>
+
+    <footer class="lab-footer">
+      Tessera Course Lab — Attacker Capture Panel (XSS Callback Listener, Local Classroom Demonstration)
+    </footer>
+
+    <script src="/capture/capture.js" defer></script>
+  </body>
+</html>
