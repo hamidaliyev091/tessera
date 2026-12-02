@@ -1,16 +1,16 @@
 index=tessera_waf sourcetype="tessera:coraza:json"
 | eval raw_msgs = mvjoin('messages{}.error_message', " || ")
-| where isnotnull(raw_msgs) AND match(raw_msgs, "\[id \"(9[0-4][0-9]{3})\"\]")
-| rex max_match=20 field=raw_msgs "\[id \"(?<all_rule_ids>\d+)\"\]"
-| eval attack_rule_ids = mvfilter(NOT match(all_rule_ids, "^(949\d+|980\d+|100\d+)$"))
+| where isnotnull(raw_msgs)
+| rex max_match=20 field=raw_msgs "id \"(?<all_rule_ids>\d+)\""
+| eval attack_rule_ids = mvfilter(NOT match(all_rule_ids, "^(949|980|100)"))
 | where mvcount(attack_rule_ids) > 0
 | eval rule_ids = mvjoin(mvdedup(attack_rule_ids), ", ")
 | eval attack_type = case(
-    match(raw_msgs, "attack-sqli|\[id \"942"), "SQL Injection (SQLi)",
-    match(raw_msgs, "attack-xss|\[id \"941"),  "Cross-Site Scripting (XSS)",
-    match(raw_msgs, "attack-lfi|\[id \"930"),  "Path Traversal / LFI",
-    match(raw_msgs, "attack-rce|\[id \"932"),  "Command Injection / RCE",
-    match(raw_msgs, "attack-protocol|\[id \"920"), "HTTP Protocol Violation",
+    match(raw_msgs, "attack-xss") OR match(rule_ids, "941"),      "Cross-Site Scripting (XSS)",
+    match(raw_msgs, "attack-sqli") OR match(rule_ids, "942"),     "SQL Injection (SQLi)",
+    match(raw_msgs, "attack-lfi") OR match(rule_ids, "930"),      "Path Traversal / LFI",
+    match(raw_msgs, "attack-rce") OR match(rule_ids, "932"),      "Command Injection / RCE",
+    match(raw_msgs, "attack-protocol") OR match(rule_ids, "920"), "HTTP Protocol Violation",
     true(), "OWASP CRS WAF Alert"
   )
 | eval interrupted = lower(coalesce('transaction.is_interrupted', "false"))

@@ -281,16 +281,11 @@ ${PUBKEY_LINE}
    (Your autossh service is already running and will connect automatically
     within ~5 seconds after the key is added on the VPS.)
 
-2) 3 CLICKS IN SPLUNK WEB TO ACTIVATE REAL-TIME TELEGRAM ALERTS:
-   Click 1: Open Splunk Web -> Search & Reporting -> paste the SPL from:
-              ${SCRIPT_DIR}/splunk-alert-query.spl
-   Click 2: Click "Save As" -> "Alert":
-              - Title:        Tessera Web Attack Detected
-              - Alert type:   Real-time
-              - Trigger when: Per-Result
-              - Throttle:     10 seconds on fields: src_ip, attack_type, status
-   Click 3: Under "Trigger Actions" -> "Add Actions" -> "Telegram Bot Alert":
-              - Paste your Bot Token and Chat ID -> Click "Save"
+2) REAL-TIME CORAZA WAF ALERT ALREADY CONFIGURED (ZERO MANUAL CLICKS NEEDED):
+   - Saved in: ${SEARCH_LOCAL}/savedsearches.conf ("Tessera Web Attack Detected")
+   - Source:   index=tessera_waf sourcetype="tessera:coraza:json" (OWASP CRS hits only)
+   - Throttle: 15 seconds on fields: src_ip, attack_type, status
+   - SPL copy: ${SCRIPT_DIR}/splunk-alert-query.spl
 
 3) VERIFY LIVE LOGS ARRIVING AFTER VPS KEY IS ADDED:
    Search in Splunk Web:   index=tessera_waf | head 20

@@ -29,10 +29,10 @@ apply_mode() {
   cp "${src}" "${tmp}"
   mv -f "${tmp}" "${ACTIVE}"
 
-  # Fail-safe config check before graceful reload
-  docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile >/dev/null
+  # Fail-safe config check before graceful reload (</dev/null avoids draining stdin in piped ssh runs)
+  docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile </dev/null >/dev/null
   # Zero-downtime in-process reload
-  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null
+  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile </dev/null >/dev/null
 
   echo "[OK] Graceful reload complete -> ${label}"
   show_status
