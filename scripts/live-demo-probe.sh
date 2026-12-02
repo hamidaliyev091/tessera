@@ -2,11 +2,14 @@
 # =============================================================================
 # Tessera Course Lab — Live Demo Probe & Zero-Downtime Continuity Verifier
 #
-# Tests normal traffic + 4 real Tessera attack classes against actual endpoints:
+# Tests normal browser + API traffic and 4 real Tessera attack classes:
 #   - Stealth Demo Gate (no header) : GET  /api/products?q=... (expect 404)
-#   - Normal traffic                : GET  /api/health, /api/products?q=token,
-#                                     GET  /api/invoices/1/receipt?file=receipt-1001.txt
+#   - Normal browser & API traffic  : /, /@vite/client, /@fs/.../env.mjs, /src/main.tsx,
+#                                     /telemetry/, /telemetry/@fs/.../env.mjs, /capture/,
+#                                     /api/health, /api/auth/me, /api/products?q=token,
+#                                     /api/invoices/1, /api/invoices/1/receipt?file=receipt-1001.txt
 #   1. Path Traversal (Module 07)   : GET  /api/invoices/1/receipt?file=../../../package.json
+#      + Restricted file check      : GET  /@fs/etc/passwd (confirms CRS 930130 still blocks)
 #   2. Shell Metachars / Cmd Inj    : GET  /api/invoices/1/receipt?file=receipt-1001.txt%3Bwhoami
 #                                     GET  /api/products?q=token%3B%20uname%20-a
 #   3. SQL Injection (Module 02)    : GET  /api/products?q=%27%20OR%20%271%27%3D%271
@@ -14,9 +17,10 @@
 #                                     GET  /api/products?q=%3Cscript%3Ealert(1)%3C/script%3E
 #
 # Usage:
-#   bash scripts/live-demo-probe.sh qa [--url https://lab.example.edu] [--gate-key <KEY>] [--insecure]
+#   bash scripts/live-demo-probe.sh qa         [--url https://lab.example.edu] [--gate-key <KEY>] [--insecure]
+#   bash scripts/live-demo-probe.sh browser    [--url ...] [--gate-key ...] [--audit-log /var/log/tessera/coraza-audit.log]
 #   bash scripts/live-demo-probe.sh continuity [--url ...] [--gate-key ...] [--interval 0.2]
-#   bash scripts/live-demo-probe.sh loop [--url ...] [--gate-key ...] [--insecure]
+#   bash scripts/live-demo-probe.sh loop       [--url ...] [--gate-key ...] [--insecure]
 # =============================================================================
 set -euo pipefail
 
@@ -42,23 +46,26 @@ if [[ $# -gt 0 ]]; then shift; fi
 DEFAULT_DOMAIN="$(env_value APP_DOMAIN localhost)"
 BASE_URL="${BASE_URL:-https://${DEFAULT_DOMAIN}}"
 GATE_KEY="${GATE_KEY:-$(env_value DEMO_GATE_KEY tessera-local-dev)}"
+AUDIT_LOG="${AUDIT_LOG:-$(env_value TESSERA_LOG_DIR ./logs/caddy)/coraza-audit.log}"
 INTERVAL="0.2"
 INSECURE=0
 
 usage() {
-  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --url)        BASE_URL="${2:-}"; shift 2 ;;
-    --url=*)      BASE_URL="${1#*=}"; shift ;;
-    --gate-key)   GATE_KEY="${2:-}"; shift 2 ;;
-    --gate-key=*) GATE_KEY="${1#*=}"; shift ;;
-    --interval)   INTERVAL="${2:-0.2}"; shift 2 ;;
-    --interval=*) INTERVAL="${1#*=}"; shift ;;
+    --url)         BASE_URL="${2:-}"; shift 2 ;;
+    --url=*)       BASE_URL="${1#*=}"; shift ;;
+    --gate-key)    GATE_KEY="${2:-}"; shift 2 ;;
+    --gate-key=*)  GATE_KEY="${1#*=}"; shift ;;
+    --audit-log)   AUDIT_LOG="${2:-}"; shift 2 ;;
+    --audit-log=*) AUDIT_LOG="${1#*=}"; shift ;;
+    --interval)    INTERVAL="${2:-0.2}"; shift 2 ;;
+    --interval=*)  INTERVAL="${1#*=}"; shift ;;
     -k|--insecure) INSECURE=1; shift ;;
-    -h|--help)    usage; exit 0 ;;
+    -h|--help)     usage; exit 0 ;;
     *)
       echo "Unknown argument: $1" >&2
       usage >&2
@@ -91,10 +98,104 @@ status_tag() {
   if [[ "${kind}" == "gate" ]]; then
     if [[ "${code}" == "404" ]]; then echo "[STEALTH GATE OK]"; else echo "[GATE UNEXPECTED]"; fi
   elif [[ "${kind}" == "normal" ]]; then
-    if [[ "${code}" == "200" ]]; then echo "[OK]"; else echo "[FAIL]"; fi
+    if [[ "${code}" == "200" || "${code}" == "201" ]]; then echo "[OK]"; else echo "[FAIL]"; fi
   else
     if [[ "${code}" == "403" ]]; then echo "[BLOCKED BY WAF]"; else echo "[REACHED BACKEND]"; fi
   fi
+}
+
+discover_vite_env_mjs() {
+  local prefix="${1:-}"
+  local found
+  found="$(curl "${CURL_COMMON[@]}" -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}${prefix}/@vite/client" 2>/dev/null \
+    | grep -oE "${prefix}/@fs/[^\"]+env\.mjs" | head -n 1 || true)"
+  if [[ -n "${found}" ]]; then
+    printf '%s' "${found}"
+  else
+    printf '%s/@fs/app/node_modules/.pnpm/vite@6.4.6_@types+node@22.20.7_tsx@4.23.15/node_modules/vite/dist/client/env.mjs' "${prefix}"
+  fi
+}
+
+run_normal_browser_checks() {
+  local cookie_jar="$1"
+  local include_review_post="${2:-0}"
+  local failures=0
+  local code env_store env_tel
+
+  env_store="$(discover_vite_env_mjs "")"
+  env_tel="$(discover_vite_env_mjs "/telemetry")"
+
+  check_normal() {
+    local label="$1"; shift
+    code="$(http_code "$@")"
+    printf "  %-46s -> HTTP %s  %s\n" "${label}" "${code}" "$(status_tag "${code}" normal)"
+    if [[ "${code}" != "200" && "${code}" != "201" ]]; then
+      failures=$((failures + 1))
+    fi
+  }
+
+  echo ""
+  echo "=== Normal Browser & API Traffic (expect HTTP 200/201 in all WAF modes) ==="
+  check_normal "GET  / (Storefront HTML)"                 -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/"
+  check_normal "GET  /@vite/client"                       -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/@vite/client"
+  check_normal "GET  /@fs/.../vite/dist/client/env.mjs"   -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}${env_store}"
+  check_normal "GET  /src/main.tsx"                       -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/src/main.tsx"
+  check_normal "GET  /telemetry/ (Telemetry HTML)"        -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/telemetry/"
+  check_normal "GET  /telemetry/@fs/.../env.mjs"          -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}${env_tel}"
+  check_normal "GET  /capture/ (Capture Panel)"           -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/capture/"
+  check_normal "GET  /api/health"                         -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/api/health"
+  check_normal "GET  /api/auth/me (Alice session)"        -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/api/auth/me"
+  check_normal "GET  /api/products?q=token"               -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/api/products?q=token"
+  check_normal "GET  /api/invoices/1 (Alice invoice)"     -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/api/invoices/1"
+  check_normal "GET  /api/invoices/1/receipt (valid)"     -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/api/invoices/1/receipt?file=receipt-1001.txt"
+
+  if [[ "${include_review_post}" -eq 1 ]]; then
+    check_normal "POST /api/products/1/reviews (normal)" \
+      -b "${cookie_jar}" -X POST -H "X-Demo-Gate: ${GATE_KEY}" -H "Content-Type: application/json" \
+      -d '{"rating":5,"body":"Solid hardware token for university cybersecurity coursework."}' \
+      "${BASE_URL}/api/products/1/reviews"
+  fi
+
+  return "${failures}"
+}
+
+run_browser_only() {
+  local cookie_jar before_lines=0 after_lines=0 delta=0
+  cookie_jar="$(mktemp)"
+
+  if [[ -f "${AUDIT_LOG}" ]]; then
+    before_lines="$(wc -l < "${AUDIT_LOG}")"
+  fi
+
+  echo "Target: ${BASE_URL}"
+  local login_code
+  login_code="$(http_code -c "${cookie_jar}" \
+    -X POST \
+    -H "X-Demo-Gate: ${GATE_KEY}" \
+    -H "Content-Type: application/json" \
+    -d '{"email":"alice@tessera.edu","password":"CourseLab!Alice2026"}' \
+    "${BASE_URL}/api/auth/login")"
+  printf "  %-46s -> HTTP %s  %s\n" "POST /api/auth/login (Alice)" "${login_code}" "$(status_tag "${login_code}" normal)"
+
+  local rc=0
+  run_normal_browser_checks "${cookie_jar}" 1 || rc=$?
+  rm -f "${cookie_jar}"
+
+  if [[ -f "${AUDIT_LOG}" ]]; then
+    after_lines="$(wc -l < "${AUDIT_LOG}")"
+    delta=$((after_lines - before_lines))
+    echo ""
+    echo "Coraza audit log delta (${AUDIT_LOG}): +${delta} new entries (expect 0)"
+    if [[ "${delta}" -ne 0 ]]; then
+      rc=1
+    fi
+  fi
+
+  if [[ "${login_code}" != "200" || "${rc}" -ne 0 ]]; then
+    echo "ERROR: Normal browser verification failed (rc=${rc}, login=${login_code}, audit_delta=${delta})." >&2
+    exit 1
+  fi
+  echo "[OK] Normal browser simulation passed with zero WAF false positives."
 }
 
 run_qa() {
@@ -120,24 +221,18 @@ run_qa() {
   code="$(http_code "${BASE_URL}/api/products?q=%27%20OR%20%271%27%3D%271")"
   printf "  %-46s -> HTTP %s  %s\n" "No-Gate SQLi probe" "${code}" "$(status_tag "${code}" gate)"
 
-  echo ""
-  echo "=== Normal Traffic (expect HTTP 200 in all WAF modes) ==="
-  code="$(http_code -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/api/health")"
-  printf "  %-46s -> HTTP %s  %s\n" "GET  /api/health" "${code}" "$(status_tag "${code}" normal)"
-
-  code="$(http_code -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/api/products?q=token")"
-  printf "  %-46s -> HTTP %s  %s\n" "GET  /api/products?q=token" "${code}" "$(status_tag "${code}" normal)"
-
-  code="$(http_code -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" \
-    "${BASE_URL}/api/invoices/1/receipt?file=receipt-1001.txt")"
-  printf "  %-46s -> HTTP %s  %s\n" "GET  /api/invoices/1/receipt (valid file)" "${code}" "$(status_tag "${code}" normal)"
+  run_normal_browser_checks "${cookie_jar}" 0 || true
 
   echo ""
   echo "=== 4 Attack Classes Against Real Tessera Endpoints ==="
-  # 1. Path Traversal (Module 07 — receipt download)
+  # 1a. Path Traversal (Module 07 — receipt download)
   code="$(http_code -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" \
     "${BASE_URL}/api/invoices/1/receipt?file=../../../package.json")"
-  printf "  %-46s -> HTTP %s  %s\n" "1. Path Traversal (GET /invoices/1/receipt)" "${code}" "$(status_tag "${code}" attack)"
+  printf "  %-46s -> HTTP %s  %s\n" "1a. Path Traversal (GET /invoices/1/receipt)" "${code}" "$(status_tag "${code}" attack)"
+
+  # 1b. Restricted file probe (confirms CRS 930130 is still active outside /@fs/app/node_modules/)
+  code="$(http_code -H "X-Demo-Gate: ${GATE_KEY}" "${BASE_URL}/@fs/etc/passwd")"
+  printf "  %-46s -> HTTP %s  %s\n" "1b. Restricted File (GET /@fs/etc/passwd)" "${code}" "$(status_tag "${code}" attack)"
 
   # 2a. Shell Metacharacters / Command Injection (receipt param)
   code="$(http_code -b "${cookie_jar}" -H "X-Demo-Gate: ${GATE_KEY}" \
@@ -163,7 +258,7 @@ run_qa() {
     "${BASE_URL}/api/products/1/reviews")"
   printf "  %-46s -> HTTP %s  %s\n" "4a. Stored XSS    (POST /products/1/reviews)" "${code}" "$(status_tag "${code}" attack)"
 
-  # 4b. Reflected / Parameter XSS (catalog search — visible in Caddy access.log for Splunk)
+  # 4b. Reflected / Parameter XSS (catalog search)
   code="$(http_code -H "X-Demo-Gate: ${GATE_KEY}" \
     "${BASE_URL}/api/products?q=%3Cscript%3Ealert(1)%3C/script%3E")"
   printf "  %-46s -> HTTP %s  %s\n" "4b. Param XSS     (GET /products?q=<script>)" "${code}" "$(status_tag "${code}" attack)"
@@ -265,6 +360,7 @@ run_loop() {
 
 case "${MODE}" in
   qa)         run_qa ;;
+  browser)    run_browser_only ;;
   continuity) run_continuity ;;
   loop)       run_loop ;;
   -h|--help)  usage ;;

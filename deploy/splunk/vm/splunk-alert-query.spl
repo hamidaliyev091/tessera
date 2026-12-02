@@ -1,19 +1,23 @@
-index=tessera_waf sourcetype="tessera:caddy:json"
-| eval raw_uri = coalesce('request.uri', "")
-| eval decoded_uri = urldecode(urldecode(raw_uri))
-| eval src_ip = coalesce('request.client_ip', 'request.remote_ip', "unknown")
-| eval method = coalesce('request.method', "GET")
+index=tessera_waf sourcetype="tessera:coraza:json"
+| eval raw_msgs = mvjoin('messages{}.error_message', " || ")
+| where isnotnull(raw_msgs) AND match(raw_msgs, "\[id \"(9[0-4][0-9]{3})\"\]")
+| rex max_match=20 field=raw_msgs "\[id \"(?<all_rule_ids>\d+)\"\]"
+| eval attack_rule_ids = mvfilter(NOT match(all_rule_ids, "^(949\d+|980\d+|100\d+)$"))
+| where mvcount(attack_rule_ids) > 0
+| eval rule_ids = mvjoin(mvdedup(attack_rule_ids), ", ")
 | eval attack_type = case(
-    match(decoded_uri, "(?i)(\.\./|\.\.\\|/etc/passwd|/etc/shadow|win\.ini)"),
-      "Path Traversal",
-    match(decoded_uri, "(?i)(;\s*[a-z/]|&&|\|\||\$\([^)]+\)|`[^`]+`|\|\s*(sh|bash|id|whoami|cat|ls|nc|curl|wget)\b)"),
-      "Shell Metacharacters / Cmd Injection",
-    match(decoded_uri, "(?i)('\s*(or|and)\s*['\d]|union\s+(all\s+)?select\b|\bor\s+\d+\s*=\s*\d+|information_schema|pg_sleep\s*\(|--\s*$)"),
-      "SQL Syntax Pattern",
-    match(decoded_uri, "(?i)(<\s*(script|img|svg|iframe|object|body)\b|onerror\s*=|onload\s*=|javascript:)"),
-      "HTML / Script Tag (XSS)",
-    true(), null()
+    match(raw_msgs, "attack-sqli|\[id \"942"), "SQL Injection (SQLi)",
+    match(raw_msgs, "attack-xss|\[id \"941"),  "Cross-Site Scripting (XSS)",
+    match(raw_msgs, "attack-lfi|\[id \"930"),  "Path Traversal / LFI",
+    match(raw_msgs, "attack-rce|\[id \"932"),  "Command Injection / RCE",
+    match(raw_msgs, "attack-protocol|\[id \"920"), "HTTP Protocol Violation",
+    true(), "OWASP CRS WAF Alert"
   )
-| where isnotnull(attack_type)
-| eval waf_state = if(tonumber(status)=403, "BLOCKED_BY_WAF", "ALLOWED_TO_BACKEND")
-| table _time src_ip method status waf_state attack_type decoded_uri
+| eval interrupted = lower(coalesce('transaction.is_interrupted', "false"))
+| eval resp_status = coalesce('transaction.response.status', "0")
+| eval status = if(interrupted="true" OR resp_status="0", "403", resp_status)
+| eval waf_state = if(interrupted="true", "BLOCKED_BY_WAF", "DETECTED_WAF_PAUSED")
+| eval src_ip = coalesce('transaction.client_ip', "unknown")
+| eval method = coalesce('transaction.request.method', "GET")
+| eval decoded_uri = urldecode(coalesce('transaction.request.uri', ""))
+| table _time src_ip method status waf_state attack_type rule_ids decoded_uri

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Splunk custom alert action that forwards Tessera SIEM alerts to Telegram Bot API."""
+"""Splunk custom alert action that forwards Coraza WAF catches to Telegram Bot API."""
 
 import html
 import json
@@ -26,18 +26,24 @@ def send_telegram(bot_token: str, chat_id: str, text: str) -> None:
 
 
 def format_message(title: str, result: dict) -> str:
-    attack_type = html.escape(str(result.get("attack_type", "Anomalous HTTP Request")))
-    waf_state = html.escape(str(result.get("waf_state", "UNKNOWN")))
+    attack_type = html.escape(str(result.get("attack_type", "OWASP CRS WAF Alert")))
+    rule_ids = html.escape(str(result.get("rule_ids", "N/A")))
+    waf_state = str(result.get("waf_state", "UNKNOWN"))
     status = html.escape(str(result.get("status", "N/A")))
     src_ip = html.escape(str(result.get("src_ip", "unknown")))
     method = html.escape(str(result.get("method", "")))
-    uri = html.escape(str(result.get("decoded_uri", result.get("request.uri", "")))[:400])
+    uri = html.escape(str(result.get("decoded_uri", result.get("transaction.request.uri", "")))[:400])
 
-    badge = "BLOCKED BY WAF" if waf_state == "BLOCKED_BY_WAF" else "REACHED BACKEND (WAF PAUSED/OFF)"
+    if waf_state == "BLOCKED_BY_WAF":
+        outcome = f"BLOCKED BY WAF (HTTP <code>{status}</code>)"
+    else:
+        outcome = f"DETECTED — WAF PAUSED (HTTP <code>{status}</code>)"
+
     return (
         f"<b>{html.escape(title)}</b>\n"
-        f"<b>Outcome:</b> {badge} (HTTP <code>{status}</code>)\n"
+        f"<b>Outcome:</b> {outcome}\n"
         f"<b>Category:</b> <code>{attack_type}</code>\n"
+        f"<b>OWASP CRS Rule(s):</b> <code>{rule_ids}</code>\n"
         f"<b>Source IP:</b> <code>{src_ip}</code>\n"
         f"<b>Request:</b> <code>{method} {uri}</code>"
     )
@@ -59,7 +65,7 @@ def main() -> int:
 
     bot_token = (cfg.get("bot_token") or "").strip()
     chat_id = (cfg.get("chat_id") or "").strip()
-    title = (cfg.get("title") or payload.get("search_name") or "Tessera SIEM Alert").strip()
+    title = (cfg.get("title") or payload.get("search_name") or "Tessera WAF Alert").strip()
 
     if not bot_token or not chat_id:
         sys.stderr.write("ERROR: bot_token and chat_id are required\n")

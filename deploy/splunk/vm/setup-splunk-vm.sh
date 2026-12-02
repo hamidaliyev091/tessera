@@ -195,6 +195,36 @@ cp -R "${SCRIPT_DIR}/tessera_telegram_alert/." "${APP_DST}/"
 chmod 755 "${APP_DST}/bin/telegram_alert.py"
 chown -R "${SPLUNK_OWNER}" "${APP_DST}"
 
+# --- 4b. Programmatically configure real-time Coraza-only Telegram alert -----
+SEARCH_LOCAL="${SPLUNK_HOME}/etc/apps/search/local"
+mkdir -p "${SEARCH_LOCAL}"
+SPL_QUERY="$(tr '\n' ' ' < "${SCRIPT_DIR}/splunk-alert-query.spl" | sed 's/  */ /g; s/^ //; s/ $//')"
+log "Writing real-time Coraza WAF alert to ${SEARCH_LOCAL}/savedsearches.conf..."
+cat > "${SEARCH_LOCAL}/savedsearches.conf" <<EOF
+[Tessera Web Attack Detected]
+action.telegram_alert = 1
+action.telegram_alert.param.bot_token = ${BOT_TOKEN}
+action.telegram_alert.param.chat_id = ${CHAT_ID}
+action.telegram_alert.param.title = Tessera WAF Alert
+actions = telegram_alert
+alert.digest_mode = 0
+alert.suppress = 1
+alert.suppress.fields = src_ip,attack_type,status
+alert.suppress.period = 15s
+alert.track = 1
+alert_type = always
+cron_schedule = * * * * *
+description = Real-time Coraza OWASP CRS attack alert (blocks and DetectionOnly catches only)
+dispatch.earliest_time = rt
+dispatch.latest_time = rt
+enableSched = 1
+is_scheduled = 1
+realtime_schedule = 1
+search = ${SPL_QUERY}
+EOF
+chown "${SPLUNK_OWNER}" "${SEARCH_LOCAL}/savedsearches.conf"
+chmod 600 "${SEARCH_LOCAL}/savedsearches.conf"
+
 # --- 5. Run live Telegram Bot API smoke test ---------------------------------
 if [[ "${SKIP_TELEGRAM_TEST}" -eq 0 ]]; then
   log "Running Telegram Bot API smoke test (token passed via env/stdin, not logged)..."
@@ -208,7 +238,8 @@ payload = {
         "title": "Tessera Splunk VM Setup Verified",
     },
     "result": {
-        "attack_type": "Setup Smoke Test",
+        "attack_type": "SQL Injection (SQLi)",
+        "rule_ids": "942100",
         "waf_state": "BLOCKED_BY_WAF",
         "status": "403",
         "src_ip": "127.0.0.1",
