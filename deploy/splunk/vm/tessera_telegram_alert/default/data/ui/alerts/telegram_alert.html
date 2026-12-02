@@ -1,0 +1,22 @@
+<form class="form-horizontal form-complex">
+  <div class="control-group">
+    <label class="control-label" for="telegram_bot_token">Bot Token</label>
+    <div class="controls">
+      <input type="password" name="action.telegram_alert.param.bot_token" id="telegram_bot_token" class="input-xlarge" />
+      <span class="help-block">Token issued by @BotFather (stored in Splunk alert config; never commit to Git).</span>
+    </div>
+  </div>
+  <div class="control-group">
+    <label class="control-label" for="telegram_chat_id">Chat ID</label>
+    <div class="controls">
+      <input type="text" name="action.telegram_alert.param.chat_id" id="telegram_chat_id" placeholder="-1001234567890" class="input-xlarge" />
+      <span class="help-block">Target Telegram user or group chat ID from getUpdates.</span>
+    </div>
+  </div>
+  <div class="control-group">
+    <label class="control-label" for="telegram_title">Alert Title</label>
+    <div class="controls">
+      <input type="text" name="action.telegram_alert.param.title" id="telegram_title" value="Tessera Web Attack Detected" class="input-xlarge" />
+    </div>
+  </div>
+</form>

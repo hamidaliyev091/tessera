@@ -2,11 +2,22 @@
 	http_port 8080
 	https_port 8443
 	order respond before header
+	order coraza_waf after respond
 }
 
 {$APP_DOMAIN:localhost} {
 	# "tls internal" for local/offline; empty for automatic Let's Encrypt on a real domain.
 	{$CADDY_TLS_DIRECTIVE:tls internal}
+
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 20mb
+			roll_keep 5
+		}
+		format json
+	}
+
+	import /etc/caddy/waf/active.caddy
 
 	handle /gate-unlock {
 		@valid_key query key={$DEMO_GATE_KEY}

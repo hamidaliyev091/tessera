@@ -1,0 +1,22 @@
+coraza_waf {
+	load_owasp_crs
+	directives `
+		Include @coraza.conf-recommended
+		Include @crs-setup.conf.example
+		Include @owasp_crs/*.conf
+
+		# Keep live SSE telemetry stream and Vite HMR unbuffered
+		SecResponseBodyAccess Off
+		SecRule REQUEST_URI "@beginsWith /api/telemetry/stream" "id:10010,phase:1,pass,nolog,ctl:ruleEngine=Off"
+
+		# Write matched WAF audit events as NDJSON for Splunk
+		SecAuditEngine RelevantOnly
+		SecAuditLog /var/log/caddy/coraza-audit.log
+		SecAuditLogFormat JSON
+		SecAuditLogType Serial
+		SecAuditLogParts ABFHZ
+
+		# Log detections without blocking traffic
+		SecRuleEngine DetectionOnly
+	`
+}

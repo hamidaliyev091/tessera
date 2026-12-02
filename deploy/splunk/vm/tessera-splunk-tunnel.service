@@ -1,0 +1,26 @@
+# Copy to /etc/systemd/system/tessera-splunk-tunnel.service on the local Splunk VM.
+# Replace <VM_USER> and <VPS_IP>, run ssh-keyscan once, then:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now tessera-splunk-tunnel.service
+
+[Unit]
+Description=Encrypted SSH Reverse Tunnel for Tessera Splunk Log Forwarding (9997)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=<VM_USER>
+Environment="AUTOSSH_GATETIME=0"
+ExecStart=/usr/bin/autossh -M 0 -N \
+  -o "ExitOnForwardFailure=yes" \
+  -o "ServerAliveInterval=15" \
+  -o "ServerAliveCountMax=3" \
+  -o "StrictHostKeyChecking=yes" \
+  -i /home/<VM_USER>/.ssh/splunk_tunnel_key \
+  -R 127.0.0.1:9997:127.0.0.1:9997 \
+  splunk-tunnel@<VPS_IP>
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

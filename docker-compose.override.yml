@@ -1,0 +1,5 @@
+services:
+  caddy:
+    volumes:
+      - ./docker/caddy/waf:/etc/caddy/waf:ro
+      - ${TESSERA_LOG_DIR:-./logs/caddy}:/var/log/caddy

@@ -4,7 +4,7 @@ Dual-state university security course lab demonstrating 9 web security anti-patt
 
 ## Architecture & Workspace Layout
 
-- **Edge Proxy (`docker/caddy/`):** Custom `caddy:2.8-alpine` built with `caddy-ratelimit`. Sole service exposing host ports (`80:8080`, `443:8443`). Enforces the Demo Access Gate (`/gate-unlock`, `X-Demo-Gate`, `tessera_gate` cookie) returning `404` for unauthenticated scanners.
+- **Edge Proxy (`docker/caddy/`):** Custom `caddy:2-alpine` (`xcaddy` with `caddy-ratelimit` and `coraza-caddy/v2`, `ENV GOTOOLCHAIN=auto`). Sole service exposing host ports (`80:8080`, `443:8443`). Enforces the Demo Access Gate (`/gate-unlock`, `X-Demo-Gate`, `tessera_gate` cookie) returning `404` for unauthenticated scanners before Coraza evaluates gated traffic (`order coraza_waf after respond`).
 - **Databases & Internal (`docker/`, `packages/database/`, `packages/internal/`):**
   - `postgres` (`postgres:16-alpine`, `PGDATA=/var/lib/postgresql/data/pgdata`, `internal-net`)
   - `redis` (`redis:7-alpine`, `internal-net`, pub/sub channel `tessera:telemetry`)
@@ -61,6 +61,13 @@ Dual-state university security course lab demonstrating 9 web security anti-patt
 - **`deploy/vps-bootstrap.sh`** — idempotent Ubuntu/Debian VPS bootstrap: installs Docker/UFW, generates strong `DEMO_GATE_KEY`/`JWT_SECRET`/`POSTGRES_PASSWORD`/`REDIS_PASSWORD`, sets `APP_DOMAIN` with a blank `CADDY_TLS_DIRECTIVE` for automatic Let's Encrypt HTTPS, starts the stack, and prints the gate key + Burp header. `deploy/VPS_QUICKSTART.md` has the DNS, verify and VS Code Remote-SSH workflows.
 - **Environment contract:** `APP_DOMAIN` + `CADDY_TLS_DIRECTIVE` (`tls internal` local — blank on a real domain); Redis requires `REDIS_PASSWORD` via `REDIS_URL`; Postgres credentials come from `POSTGRES_*`; compose project name is `tessera`.
 - **`../pentest-kit/`** — standalone authorized-engagement kit (scope lock, evidence log, findings, report skeleton, WSTG-style checklist). Keep it outside this repository.
+
+## Coraza WAF & Splunk SIEM Bundle (added 2026-12-02)
+
+- **WAF mode files (`docker/caddy/waf/`):** `waf-on.caddy` (`SecRuleEngine On`), `waf-detect.caddy` (`SecRuleEngine DetectionOnly`), `waf-off.caddy` (bypass), and `active.caddy` (defaults to `DetectionOnly` so Baseline QA and Act 1 exploits pass until toggled). `SecRuleEngine` must remain **after** `Include @coraza.conf-recommended`; `SecResponseBodyAccess Off` and `/api/telemetry/stream` bypass keep SSE and Vite HMR unbuffered.
+- **Compose override & log path (`docker-compose.override.yml`):** Mounts `./docker/caddy/waf:/etc/caddy/waf:ro` (directory mount so atomic `mv` swaps take effect inside the container) and `${TESSERA_LOG_DIR:-./logs/caddy}:/var/log/caddy` (`logs/` is git-ignored locally; set `TESSERA_LOG_DIR=/var/log/tessera` in VPS `.env` with `chown 1000:1000`).
+- **Live toggle & demo probe (`scripts/waf-toggle.sh`, `scripts/live-demo-probe.sh`):** `waf-toggle.sh on|pause|off|status` performs atomic `cp`+`mv`, `caddy validate`, and zero-downtime `caddy reload` (`MSYS_NO_PATHCONV=1` set for Windows Git Bash). `live-demo-probe.sh qa|continuity|loop` tests normal traffic plus real Path Traversal, Command Injection, SQLi, and Stored/Param XSS probes against Tessera endpoints with a background zero-downtime health probe. Do not run `reset-demo` during zero-downtime WAF loops because it restarts Caddy.
+- **Splunk & encrypted tunnel assets (`deploy/splunk/`):** `vps/{inputs.conf,outputs.conf,99-splunk-tunnel.conf,setup-vps-splunk.sh,add-splunk-key.sh}` for idempotent VPS Universal Forwarder + locked-down `splunk-tunnel` SSH setup (`127.0.0.1:9997`), and `vm/{props.conf,splunk-alert-query.spl,tessera-splunk-tunnel.service,setup-splunk-vm.sh,tessera_telegram_alert/}` for 1-click local Splunk VM setup + Python 3 HTML-escaped Telegram Bot API custom alert action.
 
 ## Coding & Hygiene Rules
 

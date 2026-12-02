@@ -1,0 +1,19 @@
+index=tessera_waf sourcetype="tessera:caddy:json"
+| eval raw_uri = coalesce('request.uri', "")
+| eval decoded_uri = urldecode(urldecode(raw_uri))
+| eval src_ip = coalesce('request.client_ip', 'request.remote_ip', "unknown")
+| eval method = coalesce('request.method', "GET")
+| eval attack_type = case(
+    match(decoded_uri, "(?i)(\.\./|\.\.\\|/etc/passwd|/etc/shadow|win\.ini)"),
+      "Path Traversal",
+    match(decoded_uri, "(?i)(;\s*[a-z/]|&&|\|\||\$\([^)]+\)|`[^`]+`|\|\s*(sh|bash|id|whoami|cat|ls|nc|curl|wget)\b)"),
+      "Shell Metacharacters / Cmd Injection",
+    match(decoded_uri, "(?i)('\s*(or|and)\s*['\d]|union\s+(all\s+)?select\b|\bor\s+\d+\s*=\s*\d+|information_schema|pg_sleep\s*\(|--\s*$)"),
+      "SQL Syntax Pattern",
+    match(decoded_uri, "(?i)(<\s*(script|img|svg|iframe|object|body)\b|onerror\s*=|onload\s*=|javascript:)"),
+      "HTML / Script Tag (XSS)",
+    true(), null()
+  )
+| where isnotnull(attack_type)
+| eval waf_state = if(tonumber(status)=403, "BLOCKED_BY_WAF", "ALLOWED_TO_BACKEND")
+| table _time src_ip method status waf_state attack_type decoded_uri
