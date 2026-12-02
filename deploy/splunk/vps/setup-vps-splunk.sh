@@ -67,6 +67,7 @@ log "Preparing ${LOG_DIR} (owner 1000:1000, mode 0755)..."
 mkdir -p "${LOG_DIR}"
 chown 1000:1000 "${LOG_DIR}"
 chmod 0755 "${LOG_DIR}"
+chmod 0644 "${LOG_DIR}"/*.log 2>/dev/null || true
 
 ENV_FILE="${REPO_DIR}/.env"
 if [[ ! -f "${ENV_FILE}" && -f "${REPO_DIR}/.env.example" ]]; then
