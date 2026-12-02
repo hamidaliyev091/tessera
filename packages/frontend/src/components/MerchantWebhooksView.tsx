@@ -18,6 +18,7 @@ export function MerchantWebhooksView({ user, onRequireLogin }: MerchantWebhooksV
   useEffect(() => {
     if (!user || (user.role !== 'merchant' && user.role !== 'admin')) {
       setConfig(null);
+      setResult(null);
       return;
     }
     setLoading(true);
@@ -41,9 +42,11 @@ export function MerchantWebhooksView({ user, onRequireLogin }: MerchantWebhooksV
       <section className="view-section card">
         <h2>Merchant Webhooks</h2>
         <p className="muted">Sign in with a merchant or admin account to manage outbound order webhooks.</p>
-        <button type="button" className="btn-primary" onClick={onRequireLogin}>
-          Sign In
-        </button>
+        <div className="btn-row">
+          <button type="button" className="btn-primary" onClick={onRequireLogin}>
+            Sign In
+          </button>
+        </div>
       </section>
     );
   }
@@ -54,6 +57,11 @@ export function MerchantWebhooksView({ user, onRequireLogin }: MerchantWebhooksV
         <h2>Merchant Webhooks</h2>
         <div className="alert alert-error">
           Merchant or Admin role required. Current account role: <strong>{user.role}</strong>.
+        </div>
+        <div className="btn-row">
+          <button type="button" className="btn-primary" onClick={onRequireLogin}>
+            Switch Account (Sign In)
+          </button>
         </div>
       </section>
     );
@@ -106,11 +114,11 @@ export function MerchantWebhooksView({ user, onRequireLogin }: MerchantWebhooksV
               </div>
               <div>
                 <dt>Last HTTP Status</dt>
-                <dd>{config.lastStatus ?? 'N/A'}</dd>
+                <dd className="mono">{config.lastStatus ?? 'N/A'}</dd>
               </div>
               <div>
                 <dt>Last Updated</dt>
-                <dd>{new Date(config.updatedAt).toLocaleString()}</dd>
+                <dd className="mono">{new Date(config.updatedAt).toLocaleString()}</dd>
               </div>
             </dl>
           ) : (
@@ -151,7 +159,7 @@ export function MerchantWebhooksView({ user, onRequireLogin }: MerchantWebhooksV
             </div>
             <div>
               <dt>HTTP Status</dt>
-              <dd>{result.httpStatus ?? 'N/A'}</dd>
+              <dd className="mono">{result.httpStatus ?? 'N/A'}</dd>
             </div>
             {result.reason && (
               <div>

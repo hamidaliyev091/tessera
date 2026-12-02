@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SecurityEvent, WebhookDeliveryRecord } from '@tessera/shared';
 
 const ACADEMIC_BANNER =
@@ -19,6 +19,67 @@ function layerPillClass(layer: string): string {
   return known.includes(layer) ? `layer-pill layer-${layer}` : 'layer-pill layer-default';
 }
 
+function formatDetailValue(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item)).join(', ');
+  }
+  if (value !== null && typeof value === 'object') {
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
+function DetailSummary({ event }: { event: SecurityEvent }) {
+  const detail = event.detail ?? {};
+
+  if (event.layer === 'edge' && (typeof detail.category === 'string' || Array.isArray(detail.ruleIds))) {
+    const category = typeof detail.category === 'string' ? detail.category : 'OWASP CRS WAF Alert';
+    const ruleIds = Array.isArray(detail.ruleIds) ? detail.ruleIds.map((id) => String(id)) : [];
+    const ruleEngine = typeof detail.ruleEngine === 'string' ? detail.ruleEngine : 'Unknown';
+    const method = typeof detail.method === 'string' ? detail.method : '';
+    const isBlocked = event.eventType === 'waf_blocked';
+
+    return (
+      <div className="waf-detail">
+        <div className="waf-detail-top">
+          <span className="waf-category">{category}</span>
+          <span className={isBlocked ? 'waf-mode waf-mode-block' : 'waf-mode waf-mode-detect'}>
+            {isBlocked ? 'BLOCKED' : 'DETECT'} · {ruleEngine}
+          </span>
+          {method && <span className="waf-method">{method}</span>}
+        </div>
+        {ruleIds.length > 0 && (
+          <div className="crs-list">
+            {ruleIds.map((id) => (
+              <span key={id} className="crs-badge">
+                CRS {id}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const entries = Object.entries(detail).filter(
+    ([, v]) => v !== undefined && v !== null && v !== ''
+  );
+  if (entries.length === 0) {
+    return <span className="detail-empty">—</span>;
+  }
+
+  return (
+    <div className="detail-kv-list">
+      {entries.map(([key, val]) => (
+        <span key={key} className="detail-kv">
+          <span className="detail-key">{key}:</span>{' '}
+          <span className="detail-val">{formatDetailValue(val)}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function App() {
   const [events, setEvents] = useState<SecurityEvent[]>([]);
   const [deliveries, setDeliveries] = useState<WebhookDeliveryRecord[]>([]);
@@ -26,8 +87,17 @@ export function App() {
   const [streamConnected, setStreamConnected] = useState(false);
   const [lastSync, setLastSync] = useState<string>('—');
   const [error, setError] = useState<string | null>(null);
+  const [refreshState, setRefreshState] = useState<'idle' | 'refreshing' | 'done'>('idle');
+  const refreshTimerRef = useRef<number | null>(null);
 
-  const fetchSnapshot = useCallback(async () => {
+  const fetchSnapshot = useCallback(async (manual = false) => {
+    if (manual) {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+      }
+      setRefreshState('refreshing');
+    }
+
     try {
       const [evRes, whRes] = await Promise.all([
         fetch('/api/telemetry/events', { credentials: 'include' }),
@@ -42,8 +112,17 @@ export function App() {
       setDeliveries(whJson.deliveries ?? []);
       setLastSync(new Date().toLocaleTimeString());
       setError(null);
+      if (manual) {
+        setRefreshState('done');
+        refreshTimerRef.current = window.setTimeout(() => {
+          setRefreshState('idle');
+        }, 1200);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reach telemetry API');
+      if (manual) {
+        setRefreshState('idle');
+      }
     }
   }, []);
 
@@ -78,17 +157,43 @@ export function App() {
 
     return () => {
       window.clearInterval(pollTimer);
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+      }
       es.close();
     };
   }, [fetchSnapshot]);
 
+  const layerCounts = useMemo(() => {
+    const counts: Record<(typeof LAYERS)[number], number> = {
+      all: events.length,
+      edge: 0,
+      auth: 0,
+      api: 0,
+      db: 0,
+      egress: 0,
+    };
+    for (const ev of events) {
+      if (ev.layer === 'edge' || ev.layer === 'auth' || ev.layer === 'api' || ev.layer === 'db' || ev.layer === 'egress') {
+        counts[ev.layer] += 1;
+      }
+    }
+    return counts;
+  }, [events]);
+
   const kpis = useMemo(() => {
+    const edgeEvents = events.filter((e) => e.layer === 'edge');
+    const wafBlocked = edgeEvents.filter((e) => e.eventType === 'waf_blocked').length;
+    const wafDetected = edgeEvents.filter((e) => e.eventType === 'waf_detected').length;
     const rateLimited = events.filter((e) => e.httpStatus === 429).length;
     const accessBlocked = events.filter((e) => e.httpStatus === 401 || e.httpStatus === 403).length;
     const validationRejected = events.filter((e) => e.httpStatus === 400).length;
     const blockedWebhooks = deliveries.filter((d) => !d.allowed).length;
     return {
       total: events.length,
+      wafTotal: edgeEvents.length,
+      wafBlocked,
+      wafDetected,
       rateLimited,
       accessBlocked,
       validationRejected,
@@ -101,6 +206,9 @@ export function App() {
     return events.filter((e) => e.layer === layerFilter);
   }, [events, layerFilter]);
 
+  const refreshLabel =
+    refreshState === 'refreshing' ? 'Refreshing…' : refreshState === 'done' ? 'Refreshed' : 'Refresh Now';
+
   return (
     <div className="telemetry-shell">
       <div className="academic-banner">{ACADEMIC_BANNER}</div>
@@ -108,8 +216,8 @@ export function App() {
       <header className="telemetry-header">
         <div className="header-title">
           <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true">
-            <rect width="32" height="32" rx="8" fill="#4f46e5" />
-            <path d="M16 5l9 4v7c0 5.5-3.8 10.4-9 12-5.2-1.6-9-6.5-9-12V9l9-4z" fill="#e2e8f0" />
+            <rect width="32" height="32" rx="4" fill="#1A212C" stroke="#3B82F6" strokeWidth="1.5" />
+            <path d="M16 5l9 4v7c0 5.5-3.8 10.4-9 12-5.2-1.6-9-6.5-9-12V9l9-4z" fill="#3B82F6" />
           </svg>
           <div>
             <h1>Live Security &amp; Telemetry Panel</h1>
@@ -122,8 +230,13 @@ export function App() {
             {streamConnected ? 'SSE Stream Connected' : '2s Polling Active'}
           </span>
           <span className="sync-time">Last sync: {lastSync}</span>
-          <button type="button" className="refresh-btn" onClick={() => void fetchSnapshot()}>
-            Refresh Now
+          <button
+            type="button"
+            className={refreshState === 'done' ? 'refresh-btn refresh-btn-done' : 'refresh-btn'}
+            disabled={refreshState === 'refreshing'}
+            onClick={() => void fetchSnapshot(true)}
+          >
+            {refreshLabel}
           </button>
           <a className="store-link" href="/capture/">
             Attacker Capture Panel
@@ -142,6 +255,13 @@ export function App() {
             <span className="kpi-label">Total Events (Buffer)</span>
             <strong className="kpi-num">{kpis.total}</strong>
           </div>
+          <div className={kpis.wafBlocked > 0 ? 'kpi-card kpi-red' : 'kpi-card kpi-amber'}>
+            <span className="kpi-label">WAF Detections (Edge)</span>
+            <strong className="kpi-num">{kpis.wafTotal}</strong>
+            <span className="kpi-sub">
+              {kpis.wafBlocked} blocked · {kpis.wafDetected} detect-only
+            </span>
+          </div>
           <div className="kpi-card kpi-amber">
             <span className="kpi-label">Rate Limited (429)</span>
             <strong className="kpi-num">{kpis.rateLimited}</strong>
@@ -150,7 +270,7 @@ export function App() {
             <span className="kpi-label">Access / Ownership Blocked (401/403)</span>
             <strong className="kpi-num">{kpis.accessBlocked}</strong>
           </div>
-          <div className="kpi-card kpi-indigo">
+          <div className="kpi-card kpi-blue">
             <span className="kpi-label">Validation Rejected (400)</span>
             <strong className="kpi-num">{kpis.validationRejected}</strong>
           </div>
@@ -171,7 +291,7 @@ export function App() {
                   className={layerFilter === layer ? 'filter-btn active' : 'filter-btn'}
                   onClick={() => setLayerFilter(layer)}
                 >
-                  {layer.toUpperCase()}
+                  {layer.toUpperCase()} ({layerCounts[layer]})
                 </button>
               ))}
             </div>
@@ -200,7 +320,7 @@ export function App() {
                 ) : (
                   visibleEvents.map((ev) => (
                     <tr key={ev.id}>
-                      <td className="mono">{new Date(ev.ts).toLocaleTimeString()}</td>
+                      <td className="mono tabular">{new Date(ev.ts).toLocaleTimeString()}</td>
                       <td>
                         <span className={layerPillClass(ev.layer)}>{ev.layer}</span>
                       </td>
@@ -208,9 +328,11 @@ export function App() {
                       <td>
                         <span className={statusBadgeClass(ev.httpStatus)}>{ev.httpStatus}</span>
                       </td>
-                      <td className="mono">{ev.actor}</td>
-                      <td className="mono">{ev.path}</td>
-                      <td className="mono detail-cell">{JSON.stringify(ev.detail ?? {})}</td>
+                      <td className="mono tabular">{ev.actor}</td>
+                      <td className="mono path-cell">{ev.path}</td>
+                      <td className="detail-cell">
+                        <DetailSummary event={ev} />
+                      </td>
                     </tr>
                   ))
                 )}
@@ -247,10 +369,10 @@ export function App() {
                 ) : (
                   deliveries.map((del) => (
                     <tr key={del.id}>
-                      <td className="mono">{new Date(del.ts).toLocaleTimeString()}</td>
-                      <td className="mono">{del.actor}</td>
+                      <td className="mono tabular">{new Date(del.ts).toLocaleTimeString()}</td>
+                      <td className="mono tabular">{del.actor}</td>
                       <td className="mono url-cell">{del.targetUrl}</td>
-                      <td className="mono">
+                      <td className="mono tabular">
                         {del.httpStatus !== null && del.httpStatus !== undefined
                           ? del.httpStatus
                           : del.allowed
@@ -271,8 +393,6 @@ export function App() {
           </div>
         </section>
       </main>
-
-      <footer className="telemetry-footer">{ACADEMIC_BANNER}</footer>
     </div>
   );
 }

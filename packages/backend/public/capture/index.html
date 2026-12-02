@@ -13,10 +13,10 @@
 
     <header class="panel-header">
       <div class="title-wrap">
-        <svg width="42" height="42" viewBox="0 0 32 32" aria-hidden="true">
-          <rect width="32" height="32" rx="8" fill="#7f1d1d" />
-          <path d="M16 5l9 4v7c0 5.5-3.8 10.4-9 12-5.2-1.6-9-6.5-9-12V9l9-4z" fill="#fca5a5" />
-          <path d="M16 11v6M16 20.5v.5" stroke="#7f1d1d" stroke-width="2.4" stroke-linecap="round" />
+        <svg width="38" height="38" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="4" fill="#1A212C" stroke="#EF4444" stroke-width="1.5" />
+          <path d="M16 5l9 4v7c0 5.5-3.8 10.4-9 12-5.2-1.6-9-6.5-9-12V9l9-4z" fill="#EF4444" />
+          <path d="M16 11v6M16 20.5v.5" stroke="#0C0F14" stroke-width="2.4" stroke-linecap="round" />
         </svg>
         <div>
           <h1>Attacker Capture Panel</h1>
@@ -45,6 +45,8 @@
     </header>
 
     <main class="panel-main">
+      <div id="action-error" class="action-error hidden" role="alert"></div>
+
       <section class="stats" aria-label="Capture statistics">
         <div class="stat">
           <span>Captured callbacks</span>
@@ -62,10 +64,6 @@
 
       <section id="feed" class="feed" aria-live="polite" aria-label="Captured XSS callbacks"></section>
     </main>
-
-    <footer class="lab-footer">
-      Tessera Course Lab — Attacker Capture Panel (XSS Callback Listener, Local Classroom Demonstration)
-    </footer>
 
     <script src="/capture/capture.js" defer></script>
   </body>

@@ -100,6 +100,29 @@ export const orderApi = {
     }),
   listInvoices: () => apiFetch<{ invoices: Invoice[] }>('/api/invoices'),
   getInvoice: (id: number) => apiFetch<{ invoice: Invoice }>(`/api/invoices/${id}`),
+  getReceiptText: async (id: number): Promise<string> => {
+    const res = await fetch(`/api/invoices/${id}/receipt`, {
+      credentials: 'include',
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      let payload: ApiErrorPayload = {};
+      if (text) {
+        try {
+          const parsed: unknown = JSON.parse(text);
+          if (typeof parsed === 'object' && parsed !== null) {
+            payload = parsed as ApiErrorPayload;
+          }
+        } catch {
+          payload = { message: text };
+        }
+      }
+      const msg =
+        payload.error || payload.message || payload.reason || `Request failed (${res.status})`;
+      throw new ApiError(res.status, msg, payload);
+    }
+    return text;
+  },
 };
 
 export const profileApi = {

@@ -15,6 +15,9 @@ coraza_waf {
 			SecRule REQUEST_FILENAME "@rx ^(?:/telemetry)?/@fs/app/node_modules/[A-Za-z0-9_@.+ /-]+\.(?:m?js|css|map)$" "t:none,chain"
 				SecRule REQUEST_FILENAME "!@contains .." "t:none,ctl:ruleRemoveById=930130"
 
+		# Allow standard REST methods used by the application (PATCH /api/profile, DELETE /api/capture/events)
+		SecAction "id:10015,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT PATCH DELETE'"
+
 		Include @owasp_crs/*.conf
 
 		# Write matched WAF audit events as NDJSON for Splunk

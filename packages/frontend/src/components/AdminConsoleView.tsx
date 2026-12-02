@@ -29,7 +29,7 @@ export function AdminConsoleView({ user, onRequireLogin }: AdminConsoleViewProps
   }
 
   useEffect(() => {
-    if (user) {
+    if (user && user.role === 'admin') {
       void loadOverview();
     } else {
       setOverview(null);
@@ -42,9 +42,27 @@ export function AdminConsoleView({ user, onRequireLogin }: AdminConsoleViewProps
       <section className="view-section card">
         <h2>Admin Console</h2>
         <p className="muted">Sign in with an administrator account to inspect platform metrics and user accounts.</p>
-        <button type="button" className="btn-primary" onClick={onRequireLogin}>
-          Sign In
-        </button>
+        <div className="btn-row">
+          <button type="button" className="btn-primary" onClick={onRequireLogin}>
+            Sign In
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (user.role !== 'admin') {
+    return (
+      <section className="view-section card">
+        <h2>Administrator Console</h2>
+        <div className="alert alert-error">
+          Administrator role required. Current account role: <strong>{user.role}</strong>.
+        </div>
+        <div className="btn-row">
+          <button type="button" className="btn-primary" onClick={onRequireLogin}>
+            Switch Account (Sign In)
+          </button>
+        </div>
       </section>
     );
   }
@@ -62,7 +80,14 @@ export function AdminConsoleView({ user, onRequireLogin }: AdminConsoleViewProps
       </div>
 
       {loading && <div className="card muted">Loading administrator overview...</div>}
-      {error && <div className="alert alert-error">{error}</div>}
+      {error && (
+        <div className="alert alert-error alert-inline">
+          <span>{error}</span>
+          <button type="button" className="btn-secondary btn-sm" onClick={onRequireLogin}>
+            Switch Account (Sign In)
+          </button>
+        </div>
+      )}
 
       {overview && (
         <>
@@ -100,13 +125,13 @@ export function AdminConsoleView({ user, onRequireLogin }: AdminConsoleViewProps
               <tbody>
                 {overview.users.map((u) => (
                   <tr key={u.id}>
-                    <td>{u.id}</td>
+                    <td className="mono">{u.id}</td>
                     <td>{u.displayName}</td>
                     <td className="mono">{u.email}</td>
                     <td>
                       <span className="pill">{u.role}</span>
                     </td>
-                    <td>{formatCents(u.walletCents)}</td>
+                    <td className="mono">{formatCents(u.walletCents)}</td>
                   </tr>
                 ))}
               </tbody>

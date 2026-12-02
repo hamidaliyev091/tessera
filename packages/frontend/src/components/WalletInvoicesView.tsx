@@ -7,12 +7,20 @@ interface WalletInvoicesViewProps {
   onRequireLogin: () => void;
 }
 
+interface ReceiptPreviewState {
+  invoiceId: number;
+  loading: boolean;
+  text: string | null;
+  error: string | null;
+}
+
 export function WalletInvoicesView({ user, onRequireLogin }: WalletInvoicesViewProps) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [lookupId, setLookupId] = useState('1');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [receiptPreview, setReceiptPreview] = useState<ReceiptPreviewState | null>(null);
 
   async function loadInvoices() {
     if (!user) return;
@@ -34,8 +42,20 @@ export function WalletInvoicesView({ user, onRequireLogin }: WalletInvoicesViewP
     } else {
       setInvoices([]);
       setSelectedInvoice(null);
+      setReceiptPreview(null);
     }
   }, [user?.id]);
+
+  useEffect(() => {
+    if (!receiptPreview) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setReceiptPreview(null);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [receiptPreview]);
 
   async function inspectInvoice(id: number) {
     setError(null);
@@ -50,10 +70,36 @@ export function WalletInvoicesView({ user, onRequireLogin }: WalletInvoicesViewP
     }
   }
 
+  async function openReceiptPreview(invoiceId: number) {
+    setReceiptPreview({ invoiceId, loading: true, text: null, error: null });
+    try {
+      const text = await orderApi.getReceiptText(invoiceId);
+      setReceiptPreview({ invoiceId, loading: false, text, error: null });
+    } catch (err) {
+      setReceiptPreview({
+        invoiceId,
+        loading: false,
+        text: null,
+        error:
+          err instanceof ApiError
+            ? `${err.message} (HTTP ${err.status})`
+            : 'Unable to load receipt',
+      });
+    }
+  }
+
   function handleLookup(e: FormEvent) {
     e.preventDefault();
-    const id = Number(lookupId);
-    if (!Number.isFinite(id) || id <= 0) return;
+    const trimmed = lookupId.trim();
+    if (!trimmed) {
+      setError('Enter a numeric Invoice ID to inspect.');
+      return;
+    }
+    const id = Number(trimmed);
+    if (!Number.isInteger(id) || id <= 0) {
+      setError('Invalid Invoice ID. Enter a positive whole number (e.g. 1).');
+      return;
+    }
     void inspectInvoice(id);
   }
 
@@ -62,9 +108,11 @@ export function WalletInvoicesView({ user, onRequireLogin }: WalletInvoicesViewP
       <section className="view-section card">
         <h2>Wallet &amp; Invoices</h2>
         <p className="muted">Sign in to view your campus wallet balance and order invoices.</p>
-        <button type="button" className="btn-primary" onClick={onRequireLogin}>
-          Sign In
-        </button>
+        <div className="btn-row">
+          <button type="button" className="btn-primary" onClick={onRequireLogin}>
+            Sign In
+          </button>
+        </div>
       </section>
     );
   }
@@ -74,21 +122,25 @@ export function WalletInvoicesView({ user, onRequireLogin }: WalletInvoicesViewP
       <div className="section-head">
         <div>
           <h2>Wallet &amp; Order Invoices</h2>
-          <p className="muted">Inspect settled invoices and download official payment receipts</p>
+          <p className="muted">Inspect settled invoices, preview official receipts, or download text records</p>
         </div>
         <div className="wallet-chip">
-          Available Balance: <strong>{formatCents(user.walletCents)}</strong>
+          Available Balance: <strong className="mono">{formatCents(user.walletCents)}</strong>
         </div>
       </div>
 
-      <form onSubmit={handleLookup} className="card inline-lookup">
+      <form onSubmit={handleLookup} noValidate className="card inline-lookup">
         <label className="field inline-field">
           <span>Inspect Invoice by ID</span>
           <input
             type="number"
             min={1}
             value={lookupId}
-            onChange={(e) => setLookupId(e.target.value)}
+            onChange={(e) => {
+              setLookupId(e.target.value);
+              if (error) setError(null);
+            }}
+            placeholder="e.g. 1"
           />
         </label>
         <button type="submit" className="btn-secondary">
@@ -104,32 +156,54 @@ export function WalletInvoicesView({ user, onRequireLogin }: WalletInvoicesViewP
       {selectedInvoice && (
         <div className="card detail-panel">
           <div className="detail-header">
-            <h3>Invoice #{selectedInvoice.id}</h3>
-            <a
-              className="btn-primary btn-sm"
-              href={`/api/invoices/${selectedInvoice.id}/receipt`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Download Receipt ({selectedInvoice.receiptFilename})
-            </a>
+            <div>
+              <span className="section-label">Selected Invoice</span>
+              <h3 className="mono">Invoice #{selectedInvoice.id}</h3>
+            </div>
+            <div className="detail-actions">
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => void openReceiptPreview(selectedInvoice.id)}
+              >
+                View Receipt
+              </button>
+              <a
+                className="btn-primary btn-sm"
+                href={`/api/invoices/${selectedInvoice.id}/receipt`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Download Receipt ({selectedInvoice.receiptFilename})
+              </a>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setSelectedInvoice(null)}
+                aria-label="Close selected invoice"
+              >
+                Close
+              </button>
+            </div>
           </div>
           <dl className="kv-grid">
             <div>
               <dt>Account User ID</dt>
-              <dd>{selectedInvoice.userId}</dd>
+              <dd className="mono">{selectedInvoice.userId}</dd>
             </div>
             <div>
               <dt>Order Total</dt>
-              <dd>{formatCents(selectedInvoice.orderTotalCents)}</dd>
+              <dd className="mono">{formatCents(selectedInvoice.orderTotalCents)}</dd>
             </div>
             <div>
               <dt>Status</dt>
-              <dd>{selectedInvoice.status}</dd>
+              <dd>
+                <span className="pill">{selectedInvoice.status}</span>
+              </dd>
             </div>
             <div>
               <dt>Issued At</dt>
-              <dd>{new Date(selectedInvoice.createdAt).toLocaleString()}</dd>
+              <dd className="mono">{new Date(selectedInvoice.createdAt).toLocaleString()}</dd>
             </div>
           </dl>
         </div>
@@ -155,12 +229,12 @@ export function WalletInvoicesView({ user, onRequireLogin }: WalletInvoicesViewP
             <tbody>
               {invoices.map((inv) => (
                 <tr key={inv.id}>
-                  <td>#{inv.id}</td>
-                  <td>{formatCents(inv.orderTotalCents)}</td>
+                  <td className="mono">#{inv.id}</td>
+                  <td className="mono">{formatCents(inv.orderTotalCents)}</td>
                   <td>
                     <span className="pill">{inv.status}</span>
                   </td>
-                  <td>{new Date(inv.createdAt).toLocaleString()}</td>
+                  <td className="mono">{new Date(inv.createdAt).toLocaleString()}</td>
                   <td className="btn-row">
                     <button
                       type="button"
@@ -169,13 +243,20 @@ export function WalletInvoicesView({ user, onRequireLogin }: WalletInvoicesViewP
                     >
                       Inspect
                     </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => void openReceiptPreview(inv.id)}
+                    >
+                      View Receipt
+                    </button>
                     <a
                       className="btn-ghost btn-sm"
                       href={`/api/invoices/${inv.id}/receipt`}
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Receipt
+                      Download
                     </a>
                   </td>
                 </tr>
@@ -184,6 +265,57 @@ export function WalletInvoicesView({ user, onRequireLogin }: WalletInvoicesViewP
           </table>
         )}
       </div>
+
+      {receiptPreview && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="receipt-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setReceiptPreview(null);
+            }
+          }}
+        >
+          <div className="modal-panel modal-panel-wide">
+            <div className="modal-header">
+              <div>
+                <span className="section-label">Official Payment Record</span>
+                <h2 id="receipt-modal-title" className="mono">
+                  Receipt — Invoice #{receiptPreview.invoiceId}
+                </h2>
+              </div>
+              <div className="btn-row">
+                <a
+                  className="btn-secondary btn-sm"
+                  href={`/api/invoices/${receiptPreview.invoiceId}/receipt`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Download Receipt
+                </a>
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  onClick={() => setReceiptPreview(null)}
+                  aria-label="Close receipt preview"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+
+            {receiptPreview.loading && <p className="muted">Loading receipt text...</p>}
+            {receiptPreview.error && <div className="alert alert-error">{receiptPreview.error}</div>}
+            {receiptPreview.text !== null && (
+              <div className="preview-box preview-box-flush">
+                <pre>{receiptPreview.text}</pre>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

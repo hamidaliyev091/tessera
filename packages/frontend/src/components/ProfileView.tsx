@@ -19,14 +19,20 @@ export function ProfileView({ user, onUpdated, onRequireLogin }: ProfileViewProp
     setBio(user?.bio ?? '');
   }, [user?.id, user?.displayName, user?.bio]);
 
+  useEffect(() => {
+    setMessage(null);
+  }, [user?.id]);
+
   if (!user) {
     return (
       <section className="view-section card">
         <h2>Profile Settings</h2>
         <p className="muted">Sign in to edit your display name and profile bio.</p>
-        <button type="button" className="btn-primary" onClick={onRequireLogin}>
-          Sign In
-        </button>
+        <div className="btn-row">
+          <button type="button" className="btn-primary" onClick={onRequireLogin}>
+            Sign In
+          </button>
+        </div>
       </section>
     );
   }
@@ -64,7 +70,7 @@ export function ProfileView({ user, onUpdated, onRequireLogin }: ProfileViewProp
           <dl className="kv-grid">
             <div>
               <dt>Email</dt>
-              <dd>{user.email}</dd>
+              <dd className="mono">{user.email}</dd>
             </div>
             <div>
               <dt>Role</dt>
@@ -74,11 +80,11 @@ export function ProfileView({ user, onUpdated, onRequireLogin }: ProfileViewProp
             </div>
             <div>
               <dt>Wallet Balance</dt>
-              <dd>{formatCents(user.walletCents)}</dd>
+              <dd className="mono">{formatCents(user.walletCents)}</dd>
             </div>
             <div>
               <dt>Member Since</dt>
-              <dd>{new Date(user.createdAt).toLocaleDateString()}</dd>
+              <dd className="mono">{new Date(user.createdAt).toLocaleDateString()}</dd>
             </div>
           </dl>
         </div>

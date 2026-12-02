@@ -28,6 +28,12 @@ export function App() {
       .catch(() => setUser(null));
   }, []);
 
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
   function addToCart(product: Product) {
     setCart((prev) => {
       const existing = prev.find((item) => item.product.id === product.id);
@@ -64,7 +70,10 @@ export function App() {
     }
   }
 
-  const cartCount = cart.reduce((sum, item) => sum + Math.max(0, item.quantity), 0);
+  const cartCount = cart.reduce(
+    (sum, item) => sum + (Number.isFinite(item.quantity) ? Math.max(0, item.quantity) : 0),
+    0
+  );
 
   return (
     <div className="app-shell">
@@ -74,12 +83,18 @@ export function App() {
         <div className="header-inner">
           <div className="brand">
             <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-              <rect width="32" height="32" rx="8" fill="#4f46e5" />
-              <path d="M8 22V10l8 7 8-7v12h-3v-6.5l-5 4.4-5-4.4V22H8z" fill="#ffffff" />
+              <rect x="0.5" y="0.5" width="31" height="31" rx="3" fill="#1E3A5F" stroke="#152A45" />
+              <path
+                d="M7 9h18M16 9v14M10 15h12M10 23h12"
+                stroke="#FFFFFF"
+                strokeWidth="2"
+                strokeLinecap="square"
+                fill="none"
+              />
             </svg>
             <div>
               <h1>Tessera</h1>
-              <span className="brand-sub">Course Lab Storefront</span>
+              <span className="brand-sub">Industrial &amp; Lab Hardware Distributor</span>
             </div>
           </div>
 
@@ -96,7 +111,7 @@ export function App() {
               className={activeTab === 'cart' ? 'nav-btn active' : 'nav-btn'}
               onClick={() => setActiveTab('cart')}
             >
-              Cart ({cartCount})
+              Cart (<span className="tabular-num">{cartCount}</span>)
             </button>
             <button
               type="button"
@@ -134,8 +149,10 @@ export function App() {
             </a>
             {user ? (
               <div className="user-pill">
-                <span>
-                  {user.displayName} ({user.role}) · {formatCents(user.walletCents)}
+                <span className="user-pill-meta">
+                  <strong>{user.displayName}</strong>
+                  <span className="user-role-tag">{user.role}</span>
+                  <span className="mono">{formatCents(user.walletCents)}</span>
                 </span>
                 <button type="button" className="btn-secondary btn-sm" onClick={() => void handleLogout()}>
                   Sign Out
@@ -152,7 +169,7 @@ export function App() {
 
       <main className="main-content">
         {toast && (
-          <div className="toast-bar">
+          <div className="toast-bar" role="status" aria-live="polite">
             <span>{toast}</span>
             <button type="button" className="btn-ghost btn-sm" onClick={() => setToast(null)}>
               Dismiss
@@ -176,6 +193,7 @@ export function App() {
             onClearCart={() => setCart([])}
             onCheckoutSuccess={handleCheckoutSuccess}
             onRequireLogin={() => setLoginOpen(true)}
+            onViewInvoices={() => setActiveTab('wallet')}
           />
         )}
         {activeTab === 'wallet' && (
@@ -198,10 +216,15 @@ export function App() {
 
       <footer className="site-footer">
         <div className="footer-inner">
-          <span>{ACADEMIC_BANNER}</span>
-          <a href="/telemetry/" target="_blank" rel="noreferrer">
-            Open Live Telemetry Panel
-          </a>
+          <span>Tessera Hardware &amp; Lab Supply · Classroom Storefront</span>
+          <div className="footer-links">
+            <a href="/telemetry/" target="_blank" rel="noreferrer">
+              Telemetry Panel
+            </a>
+            <a href="/capture/" target="_blank" rel="noreferrer">
+              Capture Panel
+            </a>
+          </div>
         </div>
       </footer>
 

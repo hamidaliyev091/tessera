@@ -15,6 +15,7 @@ interface CartViewProps {
   onClearCart: () => void;
   onCheckoutSuccess: (invoice: Invoice, walletCents: number) => void;
   onRequireLogin: () => void;
+  onViewInvoices: () => void;
 }
 
 export function CartView({
@@ -25,16 +26,60 @@ export function CartView({
   onClearCart,
   onCheckoutSuccess,
   onRequireLogin,
+  onViewInvoices,
 }: CartViewProps) {
   const [couponCode, setCouponCode] = useState('');
+  const [qtyDrafts, setQtyDrafts] = useState<Record<number, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdInvoice, setCreatedInvoice] = useState<Invoice | null>(null);
 
-  const subtotalCents = cart.reduce(
-    (sum, item) => sum + item.product.priceCents * item.quantity,
-    0
-  );
+  const subtotalCents = cart.reduce((sum, item) => {
+    const qty = Number.isFinite(item.quantity) ? item.quantity : 0;
+    return sum + item.product.priceCents * qty;
+  }, 0);
+
+  function handleQtyInputChange(productId: number, raw: string) {
+    setQtyDrafts((prev) => ({ ...prev, [productId]: raw }));
+    const trimmed = raw.trim();
+    if (trimmed === '') {
+      onUpdateQty(productId, 0);
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) {
+      onUpdateQty(productId, parsed);
+    }
+  }
+
+  function handleQtyInputBlur(productId: number, currentQuantity: number) {
+    const raw = qtyDrafts[productId];
+    if (raw === undefined) return;
+    const trimmed = raw.trim();
+    const parsed = Number(trimmed);
+    if (trimmed === '' || !Number.isFinite(parsed)) {
+      onUpdateQty(productId, 0);
+    } else {
+      onUpdateQty(productId, parsed);
+    }
+    setQtyDrafts((prev) => {
+      const next = { ...prev };
+      delete next[productId];
+      return next;
+    });
+    void currentQuantity;
+  }
+
+  function stepQuantity(productId: number, currentQuantity: number, delta: number) {
+    const safeCurrent = Number.isFinite(currentQuantity) ? currentQuantity : 1;
+    const nextQty = delta < 0 ? Math.max(1, safeCurrent + delta) : safeCurrent + delta;
+    setQtyDrafts((prev) => {
+      const next = { ...prev };
+      delete next[productId];
+      return next;
+    });
+    onUpdateQty(productId, nextQty);
+  }
 
   async function handleCheckout(e: FormEvent) {
     e.preventDefault();
@@ -43,6 +88,23 @@ export function CartView({
       return;
     }
     if (cart.length === 0) return;
+
+    const invalidEntry = cart.find((entry) => {
+      const draft = qtyDrafts[entry.product.id];
+      if (draft !== undefined) {
+        const trimmed = draft.trim();
+        if (trimmed === '' || !Number.isFinite(Number(trimmed))) {
+          return true;
+        }
+      }
+      return !Number.isFinite(entry.quantity);
+    });
+
+    if (invalidEntry) {
+      setError(`Enter a numeric quantity for "${invalidEntry.product.name}".`);
+      return;
+    }
+
     setError(null);
     setSubmitting(true);
     try {
@@ -52,6 +114,7 @@ export function CartView({
       }));
       const res = await orderApi.checkout(payloadItems, couponCode);
       setCreatedInvoice(res.invoice);
+      setQtyDrafts({});
       onClearCart();
       onCheckoutSuccess(res.invoice, res.walletCents);
     } catch (err) {
@@ -72,18 +135,37 @@ export function CartView({
         </div>
         {user && (
           <div className="wallet-chip">
-            Wallet Balance: <strong>{formatCents(user.walletCents)}</strong>
+            Wallet Balance: <strong className="mono">{formatCents(user.walletCents)}</strong>
           </div>
         )}
       </div>
 
       {createdInvoice && (
-        <div className="alert alert-success">
-          Order completed! Invoice #{createdInvoice.id} created for{' '}
-          <strong>{formatCents(createdInvoice.orderTotalCents)}</strong>.{' '}
-          <a href={`/api/invoices/${createdInvoice.id}/receipt`} target="_blank" rel="noreferrer">
-            Download Receipt
-          </a>
+        <div className="alert alert-success alert-inline">
+          <div>
+            Order completed! Invoice <strong className="mono">#{createdInvoice.id}</strong> created
+            for <strong className="mono">{formatCents(createdInvoice.orderTotalCents)}</strong>.
+          </div>
+          <div className="btn-row">
+            <button type="button" className="btn-primary btn-sm" onClick={onViewInvoices}>
+              View in Wallet &amp; Invoices
+            </button>
+            <a
+              className="btn-secondary btn-sm"
+              href={`/api/invoices/${createdInvoice.id}/receipt`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Download Receipt
+            </a>
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() => setCreatedInvoice(null)}
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -107,33 +189,67 @@ export function CartView({
                 </tr>
               </thead>
               <tbody>
-                {cart.map(({ product, quantity }) => (
-                  <tr key={product.id}>
-                    <td>
-                      <strong>{product.name}</strong>
-                      <div className="muted">{product.sku}</div>
-                    </td>
-                    <td>{formatCents(product.priceCents)}</td>
-                    <td>
-                      <input
-                        type="number"
-                        className="qty-input"
-                        value={quantity}
-                        onChange={(e) => onUpdateQty(product.id, Number(e.target.value))}
-                      />
-                    </td>
-                    <td>{formatCents(product.priceCents * quantity)}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn-ghost btn-sm"
-                        onClick={() => onRemove(product.id)}
-                      >
-                        Remove
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {cart.map(({ product, quantity }) => {
+                  const safeQuantity = Number.isFinite(quantity) ? quantity : 0;
+                  const inputVal =
+                    qtyDrafts[product.id] !== undefined
+                      ? qtyDrafts[product.id]
+                      : String(safeQuantity);
+                  return (
+                    <tr key={product.id}>
+                      <td>
+                        <strong>{product.name}</strong>
+                        <div className="sku">{product.sku}</div>
+                      </td>
+                      <td className="mono">{formatCents(product.priceCents)}</td>
+                      <td>
+                        <div className="qty-stepper">
+                          <button
+                            type="button"
+                            className="btn-secondary btn-sm stepper-btn"
+                            aria-label={`Decrease quantity for ${product.name}`}
+                            onClick={() => stepQuantity(product.id, safeQuantity, -1)}
+                          >
+                            -
+                          </button>
+                          <input
+                            type="number"
+                            className="qty-input mono"
+                            aria-label={`Quantity for ${product.name}`}
+                            value={inputVal}
+                            onChange={(e) => handleQtyInputChange(product.id, e.target.value)}
+                            onBlur={() => handleQtyInputBlur(product.id, safeQuantity)}
+                          />
+                          <button
+                            type="button"
+                            className="btn-secondary btn-sm stepper-btn"
+                            aria-label={`Increase quantity for ${product.name}`}
+                            onClick={() => stepQuantity(product.id, safeQuantity, 1)}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </td>
+                      <td className="mono">{formatCents(product.priceCents * safeQuantity)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm"
+                          onClick={() => {
+                            setQtyDrafts((prev) => {
+                              const next = { ...prev };
+                              delete next[product.id];
+                              return next;
+                            });
+                            onRemove(product.id);
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -142,7 +258,7 @@ export function CartView({
             <h3>Order Summary</h3>
             <div className="summary-row">
               <span>Estimated Subtotal</span>
-              <strong>{formatCents(subtotalCents)}</strong>
+              <strong className="mono">{formatCents(subtotalCents)}</strong>
             </div>
             <label className="field">
               <span>Promo Coupon Code</span>

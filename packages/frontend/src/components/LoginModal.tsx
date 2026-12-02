@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { UserPublic } from '@tessera/shared';
 import { ApiError, authApi } from '../api/client';
 
@@ -21,6 +21,17 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   async function handleSubmit(e: FormEvent) {
@@ -39,14 +50,24 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="login-title">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="login-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
       <div className="modal-panel">
         <div className="modal-header">
           <div>
             <h2 id="login-title">Sign In to Tessera</h2>
             <p className="muted">Simulated classroom accounts for role-based coursework</p>
           </div>
-          <button type="button" className="btn-ghost" onClick={onClose} aria-label="Close sign in dialog">
+          <button type="button" className="btn-ghost btn-sm" onClick={onClose} aria-label="Close sign in dialog">
             Close
           </button>
         </div>
@@ -95,10 +116,10 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
 
           {error && <div className="alert alert-error">{error}</div>}
 
-          <div className="modal-actions">
-            <a className="telemetry-link" href="/telemetry/" target="_blank" rel="noreferrer">
-              Live Telemetry Panel
-            </a>
+          <div className="modal-actions modal-actions-end">
+            <button type="button" className="btn-secondary" onClick={onClose}>
+              Cancel
+            </button>
             <button type="submit" className="btn-primary" disabled={submitting}>
               {submitting ? 'Signing in...' : 'Sign In'}
             </button>

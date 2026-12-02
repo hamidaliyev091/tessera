@@ -11,6 +11,7 @@ import { merchantRouter } from './routes/merchant.js';
 import { productsRouter } from './routes/products.js';
 import { profileRouter } from './routes/profile.js';
 import { telemetryRouter } from './routes/telemetry.js';
+import { startCorazaTailer } from './services/corazaTailer.js';
 
 const app = express();
 const port = Number(process.env.PORT ?? 4000);
@@ -47,4 +48,5 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 
 app.listen(port, '0.0.0.0', () => {
   console.log(`tessera-backend listening on 0.0.0.0:${port}`);
+  startCorazaTailer();
 });
