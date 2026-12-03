@@ -1,6 +1,6 @@
 # Tessera Course Lab
 
-**Tessera Course Lab** is an intentionally dual-state e-commerce teaching application built for university information security lectures. Instructors demonstrate 9 concrete application-security anti-patterns in **Baseline** mode and remediate them live on stage—one module at a time—using reversible Git patches while a live **Security Telemetry Panel** streams blocked attacks and policy decisions in real time.
+**Tessera Course Lab** is a realistic, dual-state e-commerce security teaching application built by **Hamid, Royala, Murad, and Rahim**. It demonstrates **zero-downtime Coraza WAF (OWASP CRS v4)** edge protection, **encrypted log shipping to Splunk Enterprise over an SSH reverse tunnel**, **real-time Telegram alerting**, live **SSE telemetry**, and **9 reversible code-level security modules** (`Baseline` vs. `Hardened`).
 
 > [!NOTE]
 > All accounts, orders, products, and internal metadata endpoints are simulated classroom data for local or gated instructional use.
@@ -10,27 +10,40 @@
 ## Architecture Overview
 
 ```
-Browser / Classroom Client
-        │  HTTPS (443 -> 8443) + Demo Access Gate (X-Demo-Gate / tessera_gate)
+Red Team (Browser / Kali / Burp)
+        │  HTTPS :443 + Demo Access Gate (X-Demo-Gate / tessera_gate)
         ▼
-  [ caddy ]  (edge-net, custom caddy-ratelimit build, TLS + CSP + Login Rate Limit)
-   ├── /telemetry/* ──► [ frontend :5174 ]  (Live Telemetry Panel, React + SSE)
-   ├── /capture/*   ──► [ backend  :4000 ]  (Attacker Capture Panel, XSS callback feed)
-   ├── /api/*       ──► [ backend  :4000 ]  (Express + TypeScript, edge-net + internal-net)
-   └── /*           ──► [ frontend :5173 ]  (Storefront UI, React + Vite)
+  [ caddy ]  (edge-net, Coraza WAF OWASP CRS v4 + caddy-ratelimit + TLS + CSP)
+   ├── No Demo Gate?  ──► 404 Not Found (stealth perimeter)
+   ├── WAF ON / PAUSE ──► /var/log/caddy/{access,coraza-audit}.log
+   │                         ├──► backend live tail ──► /telemetry/ (EDGE SSE)
+   │                         └──► Splunk UF ──► SSH Reverse Tunnel ──► Local Splunk VM ──► Telegram Bot
+   ├── /telemetry/*   ──► [ telemetry-panel :5174 ]  (Dark-SOC React + SSE)
+   ├── /capture/*     ──► [ backend  :4000 ]         (Attacker Capture Panel, XSS callback feed)
+   ├── /api/*         ──► [ backend  :4000 ]         (Express + TypeScript, edge-net + internal-net)
+   └── /*             ──► [ frontend :5173 ]         (Light-Industrial Storefront, React + Vite)
 
   internal-net (Docker internal: true — zero host port bindings)
    ├── [ postgres :5432 ]  (7 tables: users, products, reviews, invoices, coupons, webhook_configs, security_events)
    ├── [ redis    :6379 ]  (Rate-limit counters + tessera:telemetry pub/sub)
    ├── [ maildev  :1025 ]  (Local SMTP sink)
-   └── [ internal-api :9000 ]  (Simulated campus metadata target for Module 05 SSRF demo)
+   └── [ internal-api :9000 ]  (Simulated internal metadata target for Module 05 SSRF demo)
 ```
 
 ### Container Topology
 
 - **Core Infrastructure Services (5):** `caddy`, `postgres`, `redis`, `maildev`, `internal-api`
-- **Hot-Reload Course App Services (2):** `backend` (API + SSE telemetry), `frontend` (Storefront `:5173` + Telemetry Panel `:5174`)
+- **Hot-Reload Course App Services (2):** `backend` (API + SSE + Coraza log tailer), `frontend` (Storefront `:5173` + Telemetry Panel `:5174`)
 - **Container Hygiene:** Non-root UIDs across every service, `cap_drop: ["ALL"]`, `no-new-privileges:true`, zero Docker socket mounts, and `caddy` as the sole service publishing host ports (`80`, `443`).
+
+---
+
+## Presentation & Stage Deck
+
+- **Interactive HTML Deck (with PDF & `.pptx` export):** [`docs/presentation/tessera-presentation.html`](docs/presentation/tessera-presentation.html)
+- **Editable PowerPoint / Canva Deck:** [`docs/presentation/tessera-presentation.pptx`](docs/presentation/tessera-presentation.pptx)
+- **16:9 Slide PDF:** [`docs/presentation/tessera-presentation.pdf`](docs/presentation/tessera-presentation.pdf)
+- **Stage Runbook & Checklist:** [`docs/presentation/PRESENTATION_PLAN.md`](docs/presentation/PRESENTATION_PLAN.md)
 
 ---
 
@@ -93,7 +106,18 @@ Use the patch & reset scripts from the repository root:
 
 *(Linux/macOS equivalents: `./scripts/patch.sh` and `./scripts/reset-demo.sh`.)*
 
-See [`docs/blue-team/LIVE_REMEDIATION_GUIDE.md`](docs/blue-team/LIVE_REMEDIATION_GUIDE.md) for the full Blue Team stage runbook.
+### Zero-Downtime Coraza WAF Toggle & Continuity Probes
+
+Toggle Coraza between **Blocking (`403`)**, **Paused (`DetectionOnly`)**, and **Off** in-place with zero dropped connections:
+
+```bash
+bash scripts/waf-toggle.sh status
+bash scripts/waf-toggle.sh on       # SecRuleEngine On -> blocks attacks with HTTP 403
+bash scripts/waf-toggle.sh pause    # DetectionOnly    -> logs attacks, lets exploits reach backend
+bash scripts/live-demo-probe.sh qa  # Normal browser traffic + SQLi/XSS/LFI/RCE probe matrix
+```
+
+See [`docs/blue-team/LIVE_REMEDIATION_GUIDE.md`](docs/blue-team/LIVE_REMEDIATION_GUIDE.md) and [`deploy/splunk/`](deploy/splunk/) for the full Blue Team & Splunk SIEM setup.
 
 ---
 

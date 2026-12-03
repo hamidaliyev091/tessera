@@ -72,6 +72,16 @@ Use when you cannot expose inbound ports (or want a laptop-hosted demo):
 - the capture panel serves its projector page;
 - CSP/HSTS headers are reported (informational — CSP appears only in the hardened stage state).
 
+## Coraza WAF + Encrypted Splunk SIEM Tunnel (`deploy/splunk/`)
+
+For the live cloud-to-VM SIEM & Telegram alerting pipeline:
+
+- **Zero-Downtime WAF Toggle (`scripts/waf-toggle.sh`):** Swaps `docker/caddy/waf/active.caddy` (`on` / `pause` / `off`) and runs `caddy validate` + graceful `caddy reload` with zero dropped connections (`docker-compose.override.yml`).
+- **VPS Universal Forwarder + SSH Reverse Tunnel (`deploy/splunk/vps/`):** `setup-vps-splunk.sh` installs the Splunk Universal Forwarder reading `/var/log/tessera/{access,coraza-audit}.log` and locks down user `splunk-tunnel` via `99-splunk-tunnel.conf` (`127.0.0.1:9997`, `ClientAliveInterval 15`).
+- **Local Splunk VM + Telegram Alert (`deploy/splunk/vm/`):** `setup-splunk-vm.sh` enables `autossh` (`tessera-splunk-tunnel.service`), Splunk TCP `:9997`, index `tessera_waf`, Coraza JSON parsing (`props.conf`, `splunk-alert-query.spl`), and real-time Telegram alerts (`tessera_telegram_alert/`, 15s throttle).
+
+---
+
 ## Safe deployment rules
 
 - Never commit `.env`; secrets stay on the host or in your credential manager.
